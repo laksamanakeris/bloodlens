@@ -36,8 +36,10 @@ pub struct Dock {
     pane: Option<ui.terminal.PaneState> = .None
     /// The command to start, for the main loop.
     start: Vec<str> = []
-    /// What to start instead, when that one fails before the user has entered a line.
+    /// What to start instead, when the pod doesn't have that one.
     instead: Vec<str> = []
+    /// The user has entered a line, or has ended the program.
+    entered: bool = false
     tx: std.bytes.Bytes = std.bytes.Bytes.new()
     size: Option<vt.GridSize> = .None
     /// The terminal's program has ended.

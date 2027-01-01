@@ -102,3 +102,11 @@ test "the user's own shell gets this cluster first, and its name can't break the
         assert (text.to_str() ?? "").ends_with("current-context: \"a\\\"b\\\\c\"\n")
     }
 }
+
+test "only a pod without bash gets sh" {
+    let docker = "^DOCI runtime exec failed: exec failed: unable to start container process: exec: \"bash\": executable file not found in $$PATH: unknown\r\ncommand terminated with exit code 126"
+    // Typed ahead, before the answer came.
+    assert no_such_shell(.Some(.Exited(126)), docker, true) && no_such_shell(.Some(.Exited(1)), "error: something else", false)
+    // The user left bash, after a command that failed or that isn't there.
+    assert !no_such_shell(.Some(.Exited(0)), "", false) && !no_such_shell(.Some(.Exited(127)), "bash: foo: command not found", true)
+}

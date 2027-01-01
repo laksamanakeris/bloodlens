@@ -4,8 +4,8 @@ namespace bloodlens
 const TERM_PT: f32 = 12.0
 
 /// A running terminal program. The screen it draws is in the tab with the same id.
-/// `dir` holds the files of `own_shell`, and goes with the session.
-pub linear struct Session { id: u64, tty: ui.terminal.LocalSession, fd: i32, dir: str = "" }
+/// `said` is the start of what it printed. `dir` holds the files of `own_shell`, and goes with the session.
+pub linear struct Session { id: u64, tty: ui.terminal.LocalSession, fd: i32, dir: str = "", said: std.bytes.Bytes = std.bytes.Bytes.new() }
 
 /// Stands for the user's own shell in `Dock.start`. A cluster's name and its file follow.
 pub const OWN_SHELL: str = "own shell"
@@ -63,8 +63,12 @@ pub fn Session.stop(move t: Session) needs { pty.PtySys, std.os.Libc } {
     if !dir.is_empty() { std.os.remove_all(dir) catch { std.os.Errno { .. } => () } }
 }
 
-/// True when the program has ended, and not well.
-pub fn Session.failed(mut t: Session) -> bool needs { pty.PtySys } { t.tty.try_wait() is .Some(.Exited(n)) && n != 0 }
+/// True when a pod has no such shell. Each container runtime says it in its own way and with its own
+/// exit code, so an early end counts too, unless the user may have caused it.
+pub fn no_such_shell(end: Option<pty.ExitStatus>, said: str, entered: bool) -> bool {
+    if end is .Some(.Exited(n)) && n == 0 { return false }
+    !entered || (said.contains("executable file") && said.contains("bash") && said.contains("not found"))
+}
 
 /// Shows what the program printed: whether it still runs, and whether it printed anything.
 pub fn Session.read(mut t: Session, mut pane: ui.terminal.PaneState, now: u64, mut acts: Vec<ui.terminal.PaneAction>) -> (bool, bool)
@@ -79,6 +83,7 @@ pub fn Session.read(mut t: Session, mut pane: ui.terminal.PaneState, now: u64, m
         if got is .Eof { live = false }
         break
     }
+    if buf.len() > 0 && t.said.len() < 1000 { t.said.push_bytes(buf.view_of()) }
     if buf.len() > 0 { pane.feed(buf.view_of(), now, mut acts) }
     (live, buf.len() > 0)
 }

@@ -169,12 +169,16 @@ priv fn tend_tty(mut tty: Vec<Session>, mut s: App, path: str) -> bool needs { p
                 if tty.find_index({ t => t.id == s.docks[n].id }) is .Some(t) {
                     if s.docks[n].size is .Some(z) { tty[t].resize(z); s.docks[n].size = .None }
                     if s.docks[n].tx.len() > 0 {
-                        if s.docks[n].tx.view_of().find_index({ b => b == 13u8 }) is .Some(_) { s.docks[n].instead.clear() }
+                        if s.docks[n].tx.view_of().find_index({ b => b == 13u8 || b == 3u8 || b == 4u8 }) is .Some(_) { s.docks[n].entered = true }
                         tty[t].write(s.docks[n].tx.view_of()); s.docks[n].tx.clear()
                     }
                     let (live, new) = tty[t].read(mut pane, s.mono, mut acts)
                     if new || !live { fresh = true }
-                    if !live && s.docks[n].instead.len() > 0 && tty[t].failed() {
+                    let ended: Option<pty.ExitStatus> = if live { .None } else { tty[t].tty.try_wait() }
+                    if !live && ended is .None && s.docks[n].instead.len() > 0 {
+                        // The system takes a moment to say how it ended.
+                        fresh = true
+                    } else if !live && s.docks[n].instead.len() > 0 && no_such_shell(ended, tty[t].said.to_str() ?? "", s.docks[n].entered) {
                         // Clears what the first one printed. The next round starts the other.
                         pane.feed("\x1b[H\x1b[2J\x1b[3J", s.mono, mut acts)
                         s.docks[n].start = std.mem.take(mut s.docks[n].instead)
