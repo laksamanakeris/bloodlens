@@ -193,7 +193,7 @@ If the connection fails, the app stays on this page and shows the cause.
 
 ## Development
 
-You need Blood 0.0.26. macOS does not block an app that you build.
+You need Blood 0.0.30. macOS does not block an app that you build.
 
 ```sh
 git clone https://github.com/laksamanakeris/bloodlens && cd bloodlens

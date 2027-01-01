@@ -1,0 +1,24 @@
+# Checks and tests each pull request on macOS. A pull request needs this to merge.
+name: Test
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  macos:
+    name: Test on macOS
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood
+      - run: blood check
+      - run: blood test
+      - run: blood build --release -o "$RUNNER_TEMP/bloodlens"
