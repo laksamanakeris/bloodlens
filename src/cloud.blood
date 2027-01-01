@@ -5,62 +5,136 @@ namespace bloodlens
 
 pub const CLOUDS: [(str, str); 3] = [("aws", "AWS"), ("azure", "Azure"), ("google", "Google Cloud")]
 
-/// Prints `ok <how many> <file>`, `bad <place> <why>` or `none`, with tabs between.
-/// Each cluster gets a file of its own first, since these tools can't write one file at the same time.
-/// ponytail: AWS looks only in each profile's own region; loop over `ec2 describe-regions` if clusters are missed.
-pub const CLOUD_SH: str = r#"umask 077; export LC_ALL=C AWS_PAGER= AWS_EC2_METADATA_DISABLED=true
-tab=$(printf '\t')
-d="${BLOODLENS_HOME:-$HOME/Library/Application Support/Bloodlens}/clouds"
-case $1 in
-aws) tool=aws
-  places() { aws configure list-profiles; }
-  region() { r=$(aws configure get region --profile "$1"); [ -n "$r" ] || r=${AWS_REGION:-$AWS_DEFAULT_REGION}; }
-  clusters() { region "$1"; [ -n "$r" ] || { echo "it has no region. Set one with: aws configure set region <region> --profile $1" >&2; return 1; }
-    aws eks list-clusters --profile "$1" --region "$r" --cli-connect-timeout 10 --cli-read-timeout 20 --query 'clusters[].[@]' --output text; }
-  save() { region "$1"; aws eks update-kubeconfig --profile "$1" --region "$r" --name "$2" --alias "$1/$2" --user-alias "$1/$2" --kubeconfig "$4"; } ;;
-azure) tool=az
-  places() { az account list --query '[].[id]' -o tsv; }
-  clusters() { az aks list --subscription "$1" --query '[].[name,resourceGroup]' -o tsv; }
-  save() { az aks get-credentials --subscription "$1" --name "$2" --resource-group "$3" --context "$3/$2" --file "$4" --overwrite-existing &&
-    if command -v kubelogin; then kubelogin convert-kubeconfig -l azurecli --kubeconfig "$4"; fi; } ;;
-google) tool=gcloud
-  places() { gcloud projects list --quiet --format='value(projectId)'; }
-  clusters() { gcloud container clusters list --quiet --project "$1" --format='value(name,location)'; }
-  save() { KUBECONFIG="$4" gcloud container clusters get-credentials "$2" --quiet --location "$3" --project "$1"; } ;;
-*) exit 2 ;;
-esac
-command -v $tool >/dev/null || { echo none; exit 0; }
-mkdir -p "$d" && t=$(mktemp -d "$d/.find.XXXXXX") || exit 1
-trap 'rm -rf "$t"' EXIT
-say_bad() { printf 'bad\t%s\t%s\n' "$1" "$(grep -v '^ *$' "$2" | tail -1 | tr '\t' ' ')" >> "$t/bad.$3"; }
-look() {
-  clusters "$1" > "$t/list.$2" 2> "$t/err.$2" < /dev/null || {
-    # A project that never used Kubernetes has no clusters, which is no error.
-    grep -q 'SERVICE_DISABLED\|has not been used' "$t/err.$2" || say_bad "$1" "$t/err.$2" "$2"; return; }
-  n=0
-  while IFS=$tab read -r name more; do
-    [ -n "$name" ] || continue
-    n=$((n + 1))
-    save "$1" "$name" "$more" "$t/k.$2.$n" > /dev/null 2> "$t/err.$2" < /dev/null || { rm -f "$t/k.$2.$n"; say_bad "$1/$name" "$t/err.$2" "$2"; }
-  done < "$t/list.$2"
+priv fn from_env(env: [str], key: str) -> str {
+    for kv in env { if kv.starts_with("$key=") { return kv[key.len() + 1..kv.len()].clone() } }
+    ""
 }
-places > "$t/places" 2> "$t/err" < /dev/null || { say_bad "$tool" "$t/err" 0; cat "$t/bad.0"; exit 0; }
-i=0
-while IFS= read -r p; do
-  [ -n "$p" ] || continue
-  i=$((i + 1)); look "$p" $i &
-  [ $((i % 6)) -ne 0 ] || wait
-done < "$t/places"
-wait
-set --
-for f in "$t"/k.*; do [ -f "$f" ] && set -- "$@" "$f"; done
-found=$#; out="$d/$tool.yaml"; all=
-for f in "$@"; do all="$all:$f"; done
-# When a place couldn't be read, the clusters it had before stay.
-if ls "$t"/bad.* > /dev/null 2>&1; then cat "$t"/bad.*; [ -f "$out" ] && all="$all:$out"; fi
-if [ $found -gt 0 ]; then KUBECONFIG="${all#:}" kubectl config view --raw --flatten > "$t/all" && mv "$t/all" "$out" || exit 1; fi
-printf 'ok\t%s\t%s\n' $found "$out"
-"#
+
+/// Runs the lines, six at a time, and answers in their order.
+priv fn run_all(env: Vec<str>, lines: Vec<Vec<str>>) -> Vec<std.sys.Output> needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmds: Vec<std.sys.Command> = []
+    for l in lines {
+        let args: Vec<str> = ["AWS_PAGER=", "AWS_EC2_METADATA_DISABLED=true"]
+        for a in l { args.push(a.clone()) }
+        cmds.push(tool_cmd(env, "LC_ALL=C", args))
+    }
+    std.sys.run_batch(cmds, 6)?
+}
+
+priv fn went_well(o: std.sys.Output) -> bool { o.status is .Code { code: 0 } }
+/// `env` found no such program.
+priv fn no_tool(o: std.sys.Output) -> bool { o.status is .Code { code: 127 } && o.stderr.starts_with("env: ") }
+
+/// The lines that aren't blank.
+priv fn full_lines(t: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in t.lines() { if !l.trim().is_empty() { out.push(l.clone()) } }
+    out
+}
+
+/// Says why a place couldn't be read, with the last line of what its tool printed.
+priv fn bad_line(place: str, o: std.sys.Output) -> str {
+    let said = full_lines(o.stderr)
+    let why = if o.timed_out { "it took too long" } else if said.len() > 0 { said[said.len() - 1].replace("\t", " ") } else { "its tool failed and gave no reason" }
+    "bad\t$place\t$why\n"
+}
+
+/// Looks for the clusters of one of `CLOUDS`. Answers `ok <how many> <file>`, `bad <place> <why>` or
+/// `none`, with tabs between.
+/// ponytail: AWS looks only in each profile's own region; loop over `ec2 describe-regions` if clusters are missed.
+pub fn search_cloud(cloud: str, env: Vec<str>) -> str needs { std.sys.Process, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    let first = run_all(env, [match cloud {
+        "aws" => ["aws", "configure", "list-profiles"]
+        "azure" => ["az", "account", "list", "--query", "[].[id]", "-o", "tsv"]
+        _ => ["gcloud", "projects", "list", "--quiet", "--format=value(projectId)"]
+    }])?
+    if no_tool(first[0]) { return "none\n" }
+    if !went_well(first[0]) { return bad_line(cloud, first[0]) }
+    let home = from_env(env, "BLOODLENS_HOME")
+    if home.is_empty() { home = "${from_env(env, "HOME")}/Library/Application Support/Bloodlens" }
+    let dir = "$home/clouds"
+    std.os.mkdir_all(dir)?
+    // Each cluster gets a file of its own first, since these tools can't write one file at the same
+    // time. The files can hold credentials, and only the user can open this folder (0700).
+    let tmp = "$dir/.find-$cloud-${std.os.current_pid()}"
+    if std.os.exists(tmp)? { std.os.remove_all(tmp)? }
+    std.os.mkdir(tmp, 448u32)?
+    defer { std.os.remove_all(tmp) catch { std.os.Errno { .. } => () } }
+    gather(cloud, env, full_lines(first[0].stdout), tmp, "$dir/${match cloud { "aws" => "aws", "azure" => "az", _ => "gcloud" }}.yaml")?
+}
+
+priv fn gather(cloud: str, env: Vec<str>, found: Vec<str>, tmp: str, file: str) -> str needs { std.sys.Process, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    let bad = ""
+    // A place, and its region on AWS.
+    let places: Vec<(str, str)> = []
+    if cloud == "aws" {
+        let asked: Vec<Vec<str>> = []
+        for p in found { asked.push(["aws", "configure", "get", "region", "--profile", p.clone()]) }
+        let usual = from_env(env, "AWS_REGION")
+        if usual.is_empty() { usual = from_env(env, "AWS_DEFAULT_REGION") }
+        let said = run_all(env, asked)?
+        for i in 0..found.len() {
+            let own = said[i].stdout.trim().clone()
+            if own.is_empty() { own = usual.clone() }
+            if own.is_empty() { bad.push("bad\t${found[i]}\tit has no region. Set one with: aws configure set region <region> --profile ${found[i]}\n") }
+            else { places.push((found[i].clone(), own)) }
+        }
+    } else { for p in found { places.push((p.clone(), "")) } }
+
+    let asks: Vec<Vec<str>> = []
+    for (p, zone) in places {
+        asks.push(match cloud {
+            "aws" => ["aws", "eks", "list-clusters", "--profile", p.clone(), "--region", zone.clone(), "--cli-connect-timeout", "10", "--cli-read-timeout", "20", "--query", "clusters[].[@]", "--output", "text"]
+            "azure" => ["az", "aks", "list", "--subscription", p.clone(), "--query", "[].[name,resourceGroup]", "-o", "tsv"]
+            _ => ["gcloud", "container", "clusters", "list", "--quiet", "--project", p.clone(), "--format=value(name,location)"]
+        })
+    }
+    let lists = run_all(env, asks)?
+    // What to call each cluster, and the file it goes to.
+    let names: Vec<str> = []
+    let files: Vec<str> = []
+    let saves: Vec<Vec<str>> = []
+    for i in 0..places.len() {
+        let (p, zone) = places[i].clone()
+        if !went_well(lists[i]) {
+            // A project that never used Kubernetes has no clusters, which is no error.
+            if !lists[i].stderr.contains("SERVICE_DISABLED") && !lists[i].stderr.contains("has not been used") { bad.push(bad_line(p, lists[i])) }
+            continue
+        }
+        for l in full_lines(lists[i].stdout) {
+            let w = l.split("\t")
+            let name = w[0].trim().clone()
+            let more = if w.len() > 1 { w[1].trim().clone() } else { "" }
+            let to = "$tmp/${files.len()}"
+            saves.push(match cloud {
+                "aws" => ["aws", "eks", "update-kubeconfig", "--profile", p.clone(), "--region", zone.clone(), "--name", name.clone(), "--alias", "$p/$name", "--user-alias", "$p/$name", "--kubeconfig", to.clone()]
+                "azure" => ["az", "aks", "get-credentials", "--subscription", p.clone(), "--name", name.clone(), "--resource-group", more.clone(), "--context", "$more/$name", "--file", to.clone(), "--overwrite-existing"]
+                _ => ["KUBECONFIG=$to", "gcloud", "container", "clusters", "get-credentials", name.clone(), "--quiet", "--location", more.clone(), "--project", p.clone()]
+            })
+            names.push("$p/$name")
+            files.push(to)
+        }
+    }
+    let saved = run_all(env, saves)?
+    if cloud == "azure" {
+        // Without this an Azure sign-in asks for a code in a browser each time. The tool is optional.
+        let turns: Vec<Vec<str>> = []
+        for f in files { turns.push(["kubelogin", "convert-kubeconfig", "-l", "azurecli", "--kubeconfig", f.clone()]) }
+        let turned = run_all(env, turns)?
+        for i in 0..files.len() { if went_well(saved[i]) && !no_tool(turned[i]) { saved[i] = turned[i].clone() } }
+    }
+    let all: Vec<str> = []
+    for i in 0..files.len() { if went_well(saved[i]) { all.push(files[i].clone()) } else { bad.push(bad_line(names[i], saved[i])) } }
+    let count = all.len()
+    // When a place couldn't be read, the clusters it had before stay.
+    if !bad.is_empty() && std.os.exists(file)? { all.push(file.clone()) }
+    if count > 0 {
+        let whole = run_all(env, [["KUBECONFIG=${std.text.join(all, ":")}", "kubectl", "config", "view", "--raw", "--flatten"]])?
+        if !went_well(whole[0]) { return "$bad${bad_line("kubectl", whole[0])}" }
+        std.os.save_atomic(file, whole[0].stdout)?
+    }
+    "${bad}ok\t$count\t$file\n"
+}
 
 /// What one search found. `missing` means that the cloud's tool isn't installed.
 pub struct Found { count: u64 = 0, file: str = "", missing: bool = false, bad: Vec<(str, str)> = [] }

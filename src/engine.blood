@@ -45,6 +45,8 @@ pub enum Shape {
     Text
     /// A list of objects, turned into a table.
     Releases, History, Charts
+    /// The command names one of `CLOUDS` to search.
+    Clouds
 }
 
 pub enum Ev {
@@ -308,7 +310,7 @@ priv fn engine_main(move seat: Seat)
                 .Cert { id, pem } => start_job(mut jobs, id, "", if std.os.windows() { ps_cmd(st.env, powershell(WIN_CERT)) } else { tool_cmd(st.env, "openssl", ["x509", "-noout", "-text"]) }, pem, .Text, out)
                 .NewWindow { id, at } => if open_again(st.env, at) is .Some(why) { out.send(.Ran { id, ok: false, out: "couldn't open a window: $why" }) }
                 .Clouds { id, .. } if std.os.windows() => out.send(.Ran { id, ok: false, out: "this doesn't work on Windows yet" })
-                .Clouds { id, cloud } => start_job(mut jobs, id, "", tool_cmd(st.env, "sh", ["-c", CLOUD_SH, "sh", cloud]), "", .Text, out)
+                .Clouds { id, cloud } => start_job(mut jobs, id, "", tool_cmd(st.env, cloud, []), "", .Clouds, out)
                 .Stop { id } => {
                     if stream_ix(st, id) is .Some(i) { drop_stream(mut st, i, mut poller) }
                 }
@@ -375,13 +377,13 @@ pub fn install_hint(name: str, text: str) -> str {
 }
 
 /// `env` finds the program on the PATH given to the child, not on the app's own.
-priv fn tool_cmd(env: Vec<str>, name: str, args: [str]) -> std.sys.Command {
+fn tool_cmd(env: Vec<str>, name: str, args: [str]) -> std.sys.Command {
     let cmd = std.sys.command(if std.os.windows() { name } else { "/usr/bin/env" })
     if !std.os.windows() { cmd.args.push(name.clone()) }
     for a in args { cmd.args.push(a.clone()) }
     cmd.env = .Some(env.clone())
-    // Helm waits for its hooks, and `sh` looks through many cloud accounts.
-    cmd.timeout_ns = if name == "helm" || name == "sh" { 330_000_000_000 } else { 60_000_000_000 }
+    // Helm waits for its hooks.
+    cmd.timeout_ns = if name == "helm" { 330_000_000_000 } else { 60_000_000_000 }
     cmd
 }
 
@@ -403,6 +405,15 @@ priv fn start_job(mut jobs: Vec<std.sys.Thread<()>>, id: u64, file: str, move cm
 
 priv fn run_job(move a: JobArg) needs { std.sys.Process, std.os.Libc, WakeSys } {
     let JobArg { id, file, shape, cmd, input, out } = move a
+    if shape is .Clouds {
+        let (ok, text) = try { (true, search_cloud(cmd.args[0], cmd.env ?? [])?) } catch {
+            std.sys.IoError { kind, .. } => (false, "couldn't search: ${kind.message()}")
+            std.os.Errno { code } => (false, "couldn't save what the search found (system error $code)")
+        }
+        out.send(.Ran { id, ok, out: move text })
+        out.release()
+        return
+    }
     let name = if std.os.windows() { cmd.program.clone() } else { cmd.args[0].clone() }
     let (ok, text) = try {
         let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
