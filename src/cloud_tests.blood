@@ -8,7 +8,7 @@ case "$*" in
 "configure get region"*) echo eu-west-1 ;;
 "eks list-clusters --profile dup --region eu-west-1 "*) printf 'one\ntwo words\n' ;;
 "eks list-clusters"*) printf '\nAn error occurred\n\nAccess\tdenied\n\n' >&2; exit 254 ;;
-"eks update-kubeconfig --profile dup --region eu-west-1 --name two words --alias dup/two words "*) for f; do :; done; echo "two" > "$f"; stat -f %Lp "$(dirname "$f")" > "$SEEN" ;;
+"eks update-kubeconfig --profile dup --region eu-west-1 --name two words --alias dup/two words "*) for f; do :; done; echo "two" > "$f"; stat -f %Lp "$(dirname "$f")" > "$(dirname "$0")/seen" ;;
 "eks update-kubeconfig"*) for f; do :; done; echo "one" > "$f" ;;
 esac
 "#
@@ -39,9 +39,9 @@ test "a cloud search keeps what it can read, says what it can't, and leaves noth
         defer { std.os.remove_all(dir) catch { std.os.Errno { .. } => () } }
         std.os.mkdir_all("$dir/bin")?
         fake("$dir/bin/aws", AWS)?; fake("$dir/bin/gcloud", GCLOUD)?; fake("$dir/bin/kubectl", KUBECTL)?
-        let env: Vec<str> = ["PATH=$dir/bin:/usr/bin:/bin", "HOME=$dir", "BLOODLENS_HOME=$dir/home", "SEEN=$dir/seen"]
+        let t = Tools { path: "PATH=$dir/bin:/usr/bin:/bin", home: "$dir/home" }
 
-        let out = search_cloud("aws", env)?
+        let out = search_cloud("aws", t)?
         let file = "$dir/home/clouds/aws.yaml"
         assert out.contains("bad\tbad\tAccess denied\n") && out.contains("bad\tlost\tit has no region.") && out.ends_with("ok\t2\t$file\n")
         let f = parse_found(out)
@@ -50,17 +50,17 @@ test "a cloud search keeps what it can read, says what it can't, and leaves noth
         std.os.read_file(file, mut text)?
         assert (text.to_str() ?? "") == "one\ntwo\n"
         text.clear()
-        std.os.read_file("$dir/seen", mut text)?
+        std.os.read_file("$dir/bin/seen", mut text)?
         assert (text.to_str() ?? "").trim() == "700"
 
         // A place still can't be read, so what the file had stays.
-        let _ = search_cloud("aws", env)?
+        let _ = search_cloud("aws", t)?
         text.clear()
         std.os.read_file(file, mut text)?
         assert (text.to_str() ?? "") == "one\ntwo\none\ntwo\n"
 
-        assert search_cloud("google", env)? == "ok\t1\t$dir/home/clouds/gcloud.yaml\n"
-        assert search_cloud("azure", env)? == "none\n"
+        assert search_cloud("google", t)? == "ok\t1\t$dir/home/clouds/gcloud.yaml\n"
+        assert search_cloud("azure", t)? == "none\n"
         provide { std.sys.SystemFs } { assert std.sys.Fs.list("$dir/home/clouds")?.len() == 2 }
     }
 }

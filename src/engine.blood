@@ -121,7 +121,7 @@ priv linear struct Seat {
     cmds: std.sync.Channel<Cmd>
     out: Out
     poller: std.sys.Poller
-    env: Vec<str>
+    tools: Tools
     dir: str
 }
 
@@ -161,7 +161,7 @@ pub fn Engine.start() -> Engine
         cmds: move cmds
         out: Out { evs: evs.sink(), fd: wake_fd }
         poller: move poller
-        env: child_env()
+        tools: tools()
         dir: "$tmp/bloodlens-${std.os.current_pid()}"
     }
     match std.sys.Thread.spawn(move seat, { move s => engine_main(move s) }) {
@@ -213,19 +213,26 @@ priv fn engine_drop_seat(move s: Seat) needs { std.sys.Poll } {
     std.sys.Poll.close(mut poller) catch { std.sys.IoError { .. } => () }
 }
 
-/// The environment for kubectl. An app opened from Finder gets a bare PATH, without the places
-/// where kubectl and login helpers such as `aws` live, so those are added at the end.
-pub fn child_env() -> Vec<str> needs { std.sys.Env } {
+/// What the app takes from its environment. Everything else goes from the system straight to
+/// kubectl and the other tools, which inherit it.
+pub struct Tools {
+    /// `PATH=...`, for `env`. Empty on Windows, where an app gets the user's whole PATH.
+    path: str = ""
+    /// The folder of the app's own files.
+    home: str = ""
+    /// The region for AWS profiles that name none.
+    zone: str = ""
+}
+
+/// An app opened from Finder gets a bare PATH, without the places where kubectl and login helpers
+/// such as `aws` live, so those are added at the end.
+pub fn tools() -> Tools needs { std.sys.Env } {
+    let t = Tools { home: settings_dir(), zone: (std.sys.Env.var_non_empty("AWS_REGION") ?? std.sys.Env.var("AWS_DEFAULT_REGION") ?? "").clone() }
+    if std.os.windows() { return t }
     let home = user_home()
-    let out: Vec<str> = []
-    // An app on Windows gets the user's whole PATH.
-    if std.os.windows() { for kv in std.sys.Env.vars() { out.push("${kv.0}=${kv.1}") }; return out }
-    let path = "/usr/bin:/bin:/usr/sbin:/sbin"
-    for kv in std.sys.Env.vars() {
-        if kv.0 == "PATH" { path = kv.1.clone() } else { out.push("${kv.0}=${kv.1}") }
-    }
-    out.push("PATH=$path:/opt/homebrew/bin:/usr/local/bin:$home/.asdf/shims:$home/.local/bin:$home/bin:$home/.krew/bin:$home/google-cloud-sdk/bin")
-    out
+    let path = (std.sys.Env.var_non_empty("PATH") ?? "/usr/bin:/bin:/usr/sbin:/sbin").clone()
+    t.path = "PATH=$path:/opt/homebrew/bin:/usr/local/bin:$home/.asdf/shims:$home/.local/bin:$home/bin:$home/.krew/bin:$home/google-cloud-sdk/bin"
+    t
 }
 
 /// The app's other job, as `bloodlens --hold <folder> kubectl ...`: it runs the command until standard
@@ -256,8 +263,7 @@ pub fn hold(args: [str]) -> u8 needs { std.sys.Process, std.os.Libc } {
 /// there it runs on its own.
 priv fn held_kubectl(st: Core, dir: str) -> std.sys.Command needs { std.sys.Process } fails { std.sys.IoError } {
     let cmd = std.sys.command(if std.os.windows() { "kubectl" } else { std.sys.Process.self_path()? })
-    if !std.os.windows() { for a in [HOLD, dir.clone(), "kubectl"] { cmd.args.push(a.clone()) } }
-    cmd.env = .Some(st.env.clone())
+    if !std.os.windows() { for a in [HOLD, dir.clone(), st.tools.path.clone(), "kubectl"] { cmd.args.push(a.clone()) } }
     cmd
 }
 
@@ -278,7 +284,7 @@ priv struct Tunnel { id: u64, ns: str, res: str, port: u64, local: u64, due: u64
 priv linear struct Child { id: u64, io: std.sys.IoChild }
 
 priv struct Core {
-    env: Vec<str>
+    tools: Tools
     dir: str
     generation: u64 = 0
     /// The proxy stopped answering on its socket: start another.
@@ -292,13 +298,13 @@ priv struct Core {
     next_own: u64 = OWN_ID
 }
 
-priv linear struct JobArg { id: u64, file: str, shape: Shape, cmd: std.sys.Command, input: str, out: Out }
+priv linear struct JobArg { id: u64, file: str, shape: Shape, cmd: std.sys.Command, input: str, tools: Tools, out: Out }
 
 priv fn engine_main(move seat: Seat)
     needs { std.sys.Random, std.sys.Poll, std.sys.Threads, std.sys.Clock, std.sys.Process, std.sys.Net, std.os.Libc, WakeSys }
 {
-    let Seat { cmds, out, poller, env, dir } = move seat
-    let st = Core { env: move env, dir: move dir }
+    let Seat { cmds, out, poller, tools, dir } = move seat
+    let st = Core { tools: move tools, dir: move dir }
     let jobs: Vec<std.sys.Thread<()>> = Vec.new_linear()
     let events: Vec<std.sys.PollEvent> = []
     let running = true
@@ -312,16 +318,16 @@ priv fn engine_main(move seat: Seat)
                 .LoadContexts { file } => {
                     let args: Vec<str> = ["config", "view", "-o", "json"]
                     if !file.is_empty() { args.push("--kubeconfig=$file") }
-                    start_job(mut jobs, 0, file, tool_cmd(st.env, "kubectl", args), "", .Text, out)
+                    start_job(mut jobs, 0, file, tool_cmd(st.tools.path, "kubectl", args), "", .Text, st.tools, out)
                 }
                 .Run { id, args, input } => {
                     let full: Vec<str> = if st.proxy.len() > 0 { st.proxy[0].at.args() } else { [] }
                     for a in args { full.push(a.clone()) }
-                    start_job(mut jobs, id, "", tool_cmd(st.env, "kubectl", full), input, .Text, out)
+                    start_job(mut jobs, id, "", tool_cmd(st.tools.path, "kubectl", full), input, .Text, st.tools, out)
                 }
                 .Helm { id, args, input, shape } => {
                     if st.proxy.len() > 0 { for a in st.proxy[0].at.args() { args.push(a.replace("--context=", "--kube-context=")) } }
-                    start_job(mut jobs, id, "", tool_cmd(st.env, "helm", args), input, shape, out)
+                    start_job(mut jobs, id, "", tool_cmd(st.tools.path, "helm", args), input, shape, st.tools, out)
                 }
                 .Connect { at } => { close_all(mut st, mut poller); connect(mut st, at, out) }
                 .Disconnect => close_all(mut st, mut poller)
@@ -331,10 +337,10 @@ priv fn engine_main(move seat: Seat)
                 .Usage { id, path, every_s } => open(mut st, mut poller, Stream { id, what: .Usage, path, accept: "application/json", every: every_s * 1_000_000_000 }, out)
                 .Forward { id, ns, res, port, local } => st.tunnels.push(Tunnel { id, ns, res, port, local })
                 .Unforward { id } => end_tunnel(mut st, id)
-                .Cert { id, pem } => start_job(mut jobs, id, "", if std.os.windows() { ps_cmd(st.env, powershell(WIN_CERT)) } else { tool_cmd(st.env, "openssl", ["x509", "-noout", "-text"]) }, pem, .Text, out)
-                .NewWindow { id, at } => if open_again(st.env, at) is .Some(why) { out.send(.Ran { id, ok: false, out: "couldn't open a window: $why" }) }
+                .Cert { id, pem } => start_job(mut jobs, id, "", if std.os.windows() { ps_cmd(powershell(WIN_CERT)) } else { tool_cmd(st.tools.path, "openssl", ["x509", "-noout", "-text"]) }, pem, .Text, st.tools, out)
+                .NewWindow { id, at } => if open_again(at) is .Some(why) { out.send(.Ran { id, ok: false, out: "couldn't open a window: $why" }) }
                 .Clouds { id, .. } if std.os.windows() => out.send(.Ran { id, ok: false, out: "this doesn't work on Windows yet" })
-                .Clouds { id, cloud } => start_job(mut jobs, id, "", tool_cmd(st.env, cloud, []), "", .Clouds, out)
+                .Clouds { id, cloud } => start_job(mut jobs, id, "", tool_cmd("", cloud, []), "", .Clouds, st.tools, out)
                 .Stop { id } => {
                     if stream_ix(st, id) is .Some(i) { drop_stream(mut st, i, mut poller) }
                 }
@@ -382,11 +388,10 @@ priv fn wait_ns(st: Core, now: u64) -> u64 {
 
 /// Starts this program again, on its own. A window of its own process also keeps its own lock on
 /// changes. Gives the reason when it can't.
-priv fn open_again(env: Vec<str>, at: Target) -> Option<str> needs { std.sys.Process } {
+priv fn open_again(at: Target) -> Option<str> needs { std.sys.Process } {
     try {
         let cmd = std.sys.command(std.sys.Process.self_path()?)
         if !at.name.is_empty() { cmd.args.push(at.name.clone()); cmd.args.push(at.file.clone()) }
-        cmd.env = .Some(env.clone())
         let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: false, reset_sigpipe: true, detached: true })?
         match std.sys.IoChild.detach(move child) {
             .Ok(_) => .None
@@ -400,23 +405,22 @@ pub fn install_hint(name: str, text: str) -> str {
     if text.starts_with("env: $name: No such file") { missing_tool(name) } else { text.clone() }
 }
 
-/// `env` finds the program on the PATH given to the child, not on the app's own.
-fn tool_cmd(env: Vec<str>, name: str, args: [str]) -> std.sys.Command {
+/// `env` finds the program on the given PATH, not on the app's own.
+fn tool_cmd(path: str, name: str, args: [str]) -> std.sys.Command {
     let cmd = std.sys.command(if std.os.windows() { name } else { "/usr/bin/env" })
-    if !std.os.windows() { cmd.args.push(name.clone()) }
+    if !std.os.windows() { cmd.args.push(path.clone()); cmd.args.push(name.clone()) }
     for a in args { cmd.args.push(a.clone()) }
-    cmd.env = .Some(env.clone())
     // Helm waits for its hooks.
     cmd.timeout_ns = if name == "helm" { 330_000_000_000 } else { 60_000_000_000 }
     cmd
 }
 
-priv fn ps_cmd(env: Vec<str>, line: [str]) -> std.sys.Command { tool_cmd(env, line[0], line[1..line.len()]) }
+priv fn ps_cmd(line: [str]) -> std.sys.Command { tool_cmd("", line[0], line[1..line.len()]) }
 
-priv fn start_job(mut jobs: Vec<std.sys.Thread<()>>, id: u64, file: str, move cmd: std.sys.Command, input: str, shape: Shape, out: Out)
+priv fn start_job(mut jobs: Vec<std.sys.Thread<()>>, id: u64, file: str, move cmd: std.sys.Command, input: str, shape: Shape, tools: Tools, out: Out)
     needs { std.sys.Threads, std.sys.Process, std.os.Libc, WakeSys }
 {
-    match std.sys.Thread.spawn(JobArg { id, file: file.clone(), shape, cmd: move cmd, input: input.clone(), out: out.share() }, { move a => run_job(move a) }) {
+    match std.sys.Thread.spawn(JobArg { id, file: file.clone(), shape, cmd: move cmd, input: input.clone(), tools: tools.clone(), out: out.share() }, { move a => run_job(move a) }) {
         .Ok(t) => jobs.push_linear(move t)
         .Err(e) => {
             let std.sys.Thread.SpawnError { arg, .. } = move e
@@ -428,9 +432,10 @@ priv fn start_job(mut jobs: Vec<std.sys.Thread<()>>, id: u64, file: str, move cm
 }
 
 priv fn run_job(move a: JobArg) needs { std.sys.Process, std.os.Libc, WakeSys } {
-    let JobArg { id, file, shape, cmd, input, out } = move a
+    let JobArg { id, file, shape, cmd, input, tools, out } = move a
+    let name = if std.os.windows() { cmd.program.clone() } else { cmd.args[1].clone() }
     if shape is .Clouds {
-        let (ok, text) = try { (true, search_cloud(cmd.args[0], cmd.env ?? [])?) } catch {
+        let (ok, text) = try { (true, search_cloud(name, tools)?) } catch {
             std.sys.IoError { kind, .. } => (false, "couldn't search: ${kind.message()}")
             std.os.Errno { code } => (false, "couldn't save what the search found (system error $code)")
         }
@@ -438,7 +443,6 @@ priv fn run_job(move a: JobArg) needs { std.sys.Process, std.os.Libc, WakeSys } 
         out.release()
         return
     }
-    let name = if std.os.windows() { cmd.program.clone() } else { cmd.args[0].clone() }
     let (ok, text) = try {
         let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
         if !input.is_empty() { child.write_all(input) catch { std.sys.IoError { .. } => () } }

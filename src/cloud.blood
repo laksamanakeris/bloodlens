@@ -5,18 +5,13 @@ namespace bloodlens
 
 pub const CLOUDS: [(str, str); 3] = [("aws", "AWS"), ("azure", "Azure"), ("google", "Google Cloud")]
 
-priv fn from_env(env: [str], key: str) -> str {
-    for kv in env { if kv.starts_with("$key=") { return kv[key.len() + 1..kv.len()].clone() } }
-    ""
-}
-
 /// Runs the lines, six at a time, and answers in their order.
-priv fn run_all(env: Vec<str>, lines: Vec<Vec<str>>) -> Vec<std.sys.Output> needs { std.sys.Process } fails { std.sys.IoError } {
+priv fn run_all(tools: Tools, lines: Vec<Vec<str>>) -> Vec<std.sys.Output> needs { std.sys.Process } fails { std.sys.IoError } {
     let cmds: Vec<std.sys.Command> = []
     for l in lines {
         let args: Vec<str> = ["AWS_PAGER=", "AWS_EC2_METADATA_DISABLED=true"]
         for a in l { args.push(a.clone()) }
-        cmds.push(tool_cmd(env, "LC_ALL=C", args))
+        cmds.push(tool_cmd(tools.path, "LC_ALL=C", args))
     }
     std.sys.run_batch(cmds, 6)?
 }
@@ -42,17 +37,15 @@ priv fn bad_line(place: str, o: std.sys.Output) -> str {
 /// Looks for the clusters of one of `CLOUDS`. Answers `ok <how many> <file>`, `bad <place> <why>` or
 /// `none`, with tabs between.
 /// ponytail: AWS looks only in each profile's own region; loop over `ec2 describe-regions` if clusters are missed.
-pub fn search_cloud(cloud: str, env: Vec<str>) -> str needs { std.sys.Process, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
-    let first = run_all(env, [match cloud {
+pub fn search_cloud(cloud: str, tools: Tools) -> str needs { std.sys.Process, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+    let first = run_all(tools, [match cloud {
         "aws" => ["aws", "configure", "list-profiles"]
         "azure" => ["az", "account", "list", "--query", "[].[id]", "-o", "tsv"]
         _ => ["gcloud", "projects", "list", "--quiet", "--format=value(projectId)"]
     }])?
     if no_tool(first[0]) { return "none\n" }
     if !went_well(first[0]) { return bad_line(cloud, first[0]) }
-    let home = from_env(env, "BLOODLENS_HOME")
-    if home.is_empty() { home = "${from_env(env, "HOME")}/Library/Application Support/Bloodlens" }
-    let dir = "$home/clouds"
+    let dir = "${tools.home}/clouds"
     std.os.mkdir_all(dir)?
     // Each cluster gets a file of its own first, since these tools can't write one file at the same
     // time. The files can hold credentials, and only the user can open this folder (0700).
@@ -60,22 +53,20 @@ pub fn search_cloud(cloud: str, env: Vec<str>) -> str needs { std.sys.Process, s
     if std.os.exists(tmp)? { std.os.remove_all(tmp)? }
     std.os.mkdir(tmp, 448u32)?
     defer { std.os.remove_all(tmp) catch { std.os.Errno { .. } => () } }
-    gather(cloud, env, full_lines(first[0].stdout), tmp, "$dir/${match cloud { "aws" => "aws", "azure" => "az", _ => "gcloud" }}.yaml")?
+    gather(cloud, tools, full_lines(first[0].stdout), tmp, "$dir/${match cloud { "aws" => "aws", "azure" => "az", _ => "gcloud" }}.yaml")?
 }
 
-priv fn gather(cloud: str, env: Vec<str>, found: Vec<str>, tmp: str, file: str) -> str needs { std.sys.Process, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
+priv fn gather(cloud: str, tools: Tools, found: Vec<str>, tmp: str, file: str) -> str needs { std.sys.Process, std.os.Libc } fails { std.sys.IoError, std.os.Errno } {
     let bad = ""
     // A place, and its region on AWS.
     let places: Vec<(str, str)> = []
     if cloud == "aws" {
         let asked: Vec<Vec<str>> = []
         for p in found { asked.push(["aws", "configure", "get", "region", "--profile", p.clone()]) }
-        let usual = from_env(env, "AWS_REGION")
-        if usual.is_empty() { usual = from_env(env, "AWS_DEFAULT_REGION") }
-        let said = run_all(env, asked)?
+        let said = run_all(tools, asked)?
         for i in 0..found.len() {
             let own = said[i].stdout.trim().clone()
-            if own.is_empty() { own = usual.clone() }
+            if own.is_empty() { own = tools.zone.clone() }
             if own.is_empty() { bad.push("bad\t${found[i]}\tit has no region. Set one with: aws configure set region <region> --profile ${found[i]}\n") }
             else { places.push((found[i].clone(), own)) }
         }
@@ -89,7 +80,7 @@ priv fn gather(cloud: str, env: Vec<str>, found: Vec<str>, tmp: str, file: str) 
             _ => ["gcloud", "container", "clusters", "list", "--quiet", "--project", p.clone(), "--format=value(name,location)"]
         })
     }
-    let lists = run_all(env, asks)?
+    let lists = run_all(tools, asks)?
     // What to call each cluster, and the file it goes to.
     let names: Vec<str> = []
     let files: Vec<str> = []
@@ -115,12 +106,12 @@ priv fn gather(cloud: str, env: Vec<str>, found: Vec<str>, tmp: str, file: str) 
             files.push(to)
         }
     }
-    let saved = run_all(env, saves)?
+    let saved = run_all(tools, saves)?
     if cloud == "azure" {
         // Without this an Azure sign-in asks for a code in a browser each time. The tool is optional.
         let turns: Vec<Vec<str>> = []
         for f in files { turns.push(["kubelogin", "convert-kubeconfig", "-l", "azurecli", "--kubeconfig", f.clone()]) }
-        let turned = run_all(env, turns)?
+        let turned = run_all(tools, turns)?
         for i in 0..files.len() { if went_well(saved[i]) && !no_tool(turned[i]) { saved[i] = turned[i].clone() } }
     }
     let all: Vec<str> = []
@@ -129,7 +120,7 @@ priv fn gather(cloud: str, env: Vec<str>, found: Vec<str>, tmp: str, file: str) 
     // When a place couldn't be read, the clusters it had before stay.
     if !bad.is_empty() && std.os.exists(file)? { all.push(file.clone()) }
     if count > 0 {
-        let whole = run_all(env, [["KUBECONFIG=${std.text.join(all, ":")}", "kubectl", "config", "view", "--raw", "--flatten"]])?
+        let whole = run_all(tools, [["KUBECONFIG=${std.text.join(all, ":")}", "kubectl", "config", "view", "--raw", "--flatten"]])?
         if !went_well(whole[0]) { return "$bad${bad_line("kubectl", whole[0])}" }
         std.os.save_atomic(file, whole[0].stdout)?
     }

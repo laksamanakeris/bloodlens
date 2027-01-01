@@ -41,20 +41,18 @@ const BASH_RC: str = r#"[ -f ~/.bash_profile ] && . ~/.bash_profile || { [ -f ~/
 export KUBECONFIG="$BL_KUBE"
 "#
 
-pub fn Session.start(id: u64, args: [str], size: vt.GridSize, env: [str]) -> Session
+pub fn Session.start(id: u64, args: [str], size: vt.GridSize, path: str) -> Session
     needs { pty.PtySys, std.os.Libc, std.sys.Env } fails { std.sys.IoError, std.os.Errno }
 {
     if args[0] == OWN_SHELL {
         let dir = std.os.temp_dir((std.sys.Env.var("TMPDIR") ?? "/tmp").clone(), "bloodlens")?
-        let t = try { Session.start(id, own_shell(dir, args[1], args[2])?, size, env)? }
+        let t = try { Session.start(id, own_shell(dir, args[1], args[2])?, size, path)? }
             catch { e => { std.os.remove_all(dir) catch { std.os.Errno { .. } => () }; fail e } }
         t.dir = move dir
         return move t
     }
-    let path: Vec<(str, str)> = []
-    for kv in env { if kv.starts_with("PATH=") { path.push(("PATH", kv[5..kv.len()].clone())) } }
     let tty = if std.os.windows() { ui.terminal.LocalSession.spawn_with_env(args[0], args[1..args.len()], user_home(), size, [])? }
-        else { ui.terminal.LocalSession.spawn_with_env("/usr/bin/env", args, std.sys.Env.var("HOME") ?? "/", size, path)? }
+        else { ui.terminal.LocalSession.spawn_with_env("/usr/bin/env", args, std.sys.Env.var("HOME") ?? "/", size, [("PATH", path[5..path.len()].clone())])? }
     let fd = tty.wait_handle().as_raw_fd() ?? -1
     Session { id, tty: move tty, fd }
 }

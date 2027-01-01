@@ -31,7 +31,7 @@ priv fn run() needs { std.sys.Host, std.os.Libc, WakeSys, std.sys.Threads, ui.Wi
     let ready = engine.ready_fd
     let inbox: Vec<Ev> = []
     let tty: Vec<Session> = Vec.new_linear()
-    let env = child_env()
+    let path = tools().path
     let measured = false
     // The edge that the pointer has its shape from.
     let pointer = ""
@@ -55,7 +55,7 @@ priv fn run() needs { std.sys.Host, std.os.Libc, WakeSys, std.sys.Threads, ui.Wi
         }
         flush(engine, mut s, r.window_handle(ui.app.MAIN))
         // This comes after the last drawing, so without a nudge it would show with the next tick.
-        if tend_tty(mut tty, mut s, env) { r.invalidate(ui.app.MAIN); r.wake_now() }
+        if tend_tty(mut tty, mut s, path) { r.invalidate(ui.app.MAIN); r.wake_now() }
         if std.os.windows() {
             let now = r.window_handle(ui.app.MAIN)
             if now != window {
@@ -147,7 +147,7 @@ priv fn take_in(mut inbox: Vec<Ev>, mut s: App) {
 priv fn wall_s() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
 
 /// Starts, feeds and ends the terminals of the dock's tabs. True when there is something to draw.
-priv fn tend_tty(mut tty: Vec<Session>, mut s: App, env: [str]) -> bool needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+priv fn tend_tty(mut tty: Vec<Session>, mut s: App, path: str) -> bool needs { pty.PtySys, std.os.Libc, std.sys.Env } {
     let fresh = false
     let i: u64 = 0
     while i < tty.len() {
@@ -162,7 +162,7 @@ priv fn tend_tty(mut tty: Vec<Session>, mut s: App, env: [str]) -> bool needs { 
             .Some(p) => {
                 let pane = move p
                 if s.docks[n].start.len() > 0 {
-                    let why = try { tty.push_linear(Session.start(s.docks[n].id, s.docks[n].start, pane.term.size(), env)?); "" } catch { std.sys.IoError { kind, .. } => kind.message(), std.os.Errno { code } => "system error $code" }
+                    let why = try { tty.push_linear(Session.start(s.docks[n].id, s.docks[n].start, pane.term.size(), path)?); "" } catch { std.sys.IoError { kind, .. } => kind.message(), std.os.Errno { code } => "system error $code" }
                     if !why.is_empty() { pane.feed("Couldn't start ${s.docks[n].start[0]}: $why\r\n", s.mono, mut acts); s.docks[n].over = true }
                     s.docks[n].start.clear()
                 }
