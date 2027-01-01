@@ -34,13 +34,16 @@ priv fn fake(path: str, text: str) needs { std.os.Libc, std.sys.Process } fails 
 
 test "a cloud search keeps what it can read, says what it can't, and leaves nothing behind" {
     if std.os.windows() { return }
-    provide { std.os.Libc, std.sys.SystemProcess } {
+    provide { std.os.Libc, std.sys.SystemProcess, std.sys.Clock.Live } {
         let dir = std.os.temp_dir("/tmp", "clouds")?
         defer { std.os.remove_all(dir) catch { std.os.Errno { .. } => () } }
         std.os.mkdir_all("$dir/bin")?
         fake("$dir/bin/aws", AWS)?; fake("$dir/bin/gcloud", GCLOUD)?; fake("$dir/bin/kubectl", KUBECTL)?
         let t = Tools { path: "PATH=$dir/bin:/usr/bin:/bin", home: "$dir/home" }
 
+        // What a killed search left goes, and a running one's folder stays.
+        std.os.mkdir_all("$dir/home/clouds/.find-999999999-aws")?
+        std.os.mkdir_all("$dir/home/clouds/.find-1-aws")?
         let out = search_cloud("aws", t)?
         let file = "$dir/home/clouds/aws.yaml"
         assert out.contains("bad\tbad\tAccess denied\n") && out.contains("bad\tlost\tit has no region.") && out.ends_with("ok\t2\t$file\n")
@@ -61,6 +64,6 @@ test "a cloud search keeps what it can read, says what it can't, and leaves noth
 
         assert search_cloud("google", t)? == "ok\t1\t$dir/home/clouds/gcloud.yaml\n"
         assert search_cloud("azure", t)? == "none\n"
-        provide { std.sys.SystemFs } { assert std.sys.Fs.list("$dir/home/clouds")?.len() == 2 }
+        provide { std.sys.SystemFs } { assert std.sys.Fs.list("$dir/home/clouds")?.len() == 3 }
     }
 }
