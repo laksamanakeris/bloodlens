@@ -1,0 +1,17 @@
+name: Install Blood
+description: Installs the Blood compiler on Windows, and checks its SHA-256
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      env:
+        VERSION: "0.0.30"
+        SHA256: "cd2afe5aeeb4a63d72cf7800b27bb349a99b069ddbae7592852778dbf9fddbec"
+      run: |
+        $zip = "$env:RUNNER_TEMP\blood.zip"
+        Invoke-WebRequest "https://github.com/anomalyco/blood/releases/download/v$env:VERSION/blood-$env:VERSION-windows-x86_64.zip" -OutFile $zip
+        if ((Get-FileHash $zip).Hash -ne $env:SHA256) { throw "The Blood download does not match its SHA-256" }
+        Expand-Archive $zip "$env:RUNNER_TEMP\blood"
+        $exe = Get-ChildItem "$env:RUNNER_TEMP\blood" -Recurse -Filter blood.exe | Select-Object -First 1
+        $exe.DirectoryName >> $env:GITHUB_PATH
+        & $exe.FullName --version

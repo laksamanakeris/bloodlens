@@ -1,0 +1,68 @@
+/// What differs between macOS and Windows: where files go, how kubectl is reached, and the scripts.
+namespace bloodlens
+
+/// The user's own folder.
+pub fn user_home() -> str needs { std.sys.Env } {
+    (std.sys.Env.var(if std.os.windows() { "USERPROFILE" } else { "HOME" }) ?? "").clone()
+}
+
+/// Where a running `kubectl proxy` answers. On macOS that is a socket file in a 0700 folder. Blood
+/// has no such sockets on Windows, so there it is a port of 127.0.0.1 that answers only below a
+/// secret path: another program that finds the port gets a 404.
+pub struct Door { sock: str = "", port: u64 = 0, base: str = "" }
+
+/// A new secret path, with 128 random bits.
+pub fn secret_path() -> str needs { std.sys.Random } fails { std.os.Errno } {
+    let out = "/"
+    for b in std.sys.Random.bytes(16)? { out.push("${HEX[(b / 16).to_u64()]}${HEX[(b % 16).to_u64()]}") }
+    out
+}
+
+const HEX: [str; 16] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]
+
+/// The port in `Starting to serve on 127.0.0.1:64452`, or 0 while the line is not complete.
+pub fn proxy_port(said: str) -> u64 {
+    if !said.contains("\n") { return 0 }
+    let f = said.split("Starting to serve on 127.0.0.1:")
+    if f.len() == 2 { std.num.parse_u64(f[1].lines()[0].trim()) ?? 0 } else { 0 }
+}
+
+/// A PowerShell string: nothing in it is special but the quote, which is doubled.
+pub fn ps_quote(s: str) -> str { "'${s.replace("'", "''")}'" }
+
+priv const POWERSHELL: [str; 4] = ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
+
+pub fn powershell(script: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for a in POWERSHELL { out.push(a.clone()) }
+    out.push(script.clone())
+    out
+}
+
+/// PowerShell with `kubectl` pointed at this cluster, as `SHELL` does it on macOS. It is set after
+/// the user's own profile, which may set KUBECONFIG itself.
+pub fn win_shell(name: str, file: str) -> Vec<str> {
+    ["powershell.exe", "-NoLogo", "-NoExit", "-Command", "$$n=${ps_quote(name)}; $$f=${ps_quote(file)}; $WIN_SHELL"]
+}
+
+const WIN_SHELL: str = r#"$d=Join-Path ([IO.Path]::GetTempPath()) ('bloodlens-'+[guid]::NewGuid()); [void](New-Item -ItemType Directory $d); [IO.File]::WriteAllText((Join-Path $d 'config'), ('apiVersion: v1'+[char]10+'kind: Config'+[char]10+'current-context: '''+$n.Replace('''','''''')+''''+[char]10)); if (!$f) { $f=$env:KUBECONFIG }; if (!$f) { $f=Join-Path $HOME '.kube\config' }; $env:KUBECONFIG=(Join-Path $d 'config')+';'+$f; [void](Register-EngineEvent PowerShell.Exiting -MessageData $d -Action { Remove-Item -Recurse -Force $event.MessageData }); Remove-Variable n,f,d"#
+
+/// Prints what `parse_cert` reads from `openssl x509 -text`, which Windows doesn't have.
+pub const WIN_CERT: str = r#"$m=[regex]::Match([Console]::In.ReadToEnd(),'(?s)-----BEGIN CERTIFICATE-----(.+?)-----END'); $c=New-Object Security.Cryptography.X509Certificates.X509Certificate2(,[Convert]::FromBase64String($m.Groups[1].Value)); 'Subject: '+$c.Subject; 'Issuer: '+$c.Issuer; 'Not Before: '+$c.NotBefore.ToUniversalTime().ToString('yyyy-MM-dd HH:mm')+' UTC'; 'Not After : '+$c.NotAfter.ToUniversalTime().ToString('yyyy-MM-dd HH:mm')+' UTC'; foreach($e in $c.Extensions){ if($e.Oid.Value -eq '2.5.29.17'){ 'X509v3 Subject Alternative Name:'; $e.Format($false).Replace('DNS Name=','DNS:') } }"#
+
+/// Starts this program again, on its own. See `AGAIN` for macOS.
+pub fn win_again(pid: u32, name: str, file: str) -> Vec<str> {
+    let args = if name.is_empty() { "" } else { " -ArgumentList ${ps_quote("\"$name\"")}${if file.is_empty() { "" } else { ",${ps_quote("\"$file\"")}" }}" }
+    powershell("Start-Process -FilePath (Get-Process -Id $pid).Path$args")
+}
+
+/// How to get a tool that isn't installed.
+pub fn missing_tool(name: str) -> str {
+    let how = if !std.os.windows() { "brew install $name" } else if name == "kubectl" { "winget install Kubernetes.kubectl" } else if name == "helm" { "winget install Helm.Helm" } else { "" }
+    if how.is_empty() { "$name isn't installed" } else { "$name isn't installed. Get it with: $how" }
+}
+
+/// Wakes a window from another thread. The function takes its own lock, so any thread may call it.
+pub shareable extern service WakeSys {
+    fn post_event(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event";
+}

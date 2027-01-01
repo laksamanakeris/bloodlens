@@ -10,30 +10,18 @@ concurrency:
   group: windows-${{ github.ref }}
   cancel-in-progress: true
 env:
-  BLOOD_VERSION: "0.0.26"
-  BLOOD_SHA256: "99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb"
   # Runs on processors without AVX2 too.
   BLOOD_CPU: x86-64
 jobs:
   build:
     runs-on: windows-2025
-    timeout-minutes: 30
+    timeout-minutes: 20
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Install Blood
-        shell: pwsh
-        run: |
-          $zip = "$env:RUNNER_TEMP\blood.zip"
-          Invoke-WebRequest "https://github.com/anomalyco/blood/releases/download/v$env:BLOOD_VERSION/blood-$env:BLOOD_VERSION-windows-x86_64.zip" -OutFile $zip
-          if ((Get-FileHash $zip).Hash -ne $env:BLOOD_SHA256) { throw "The Blood download does not match its SHA-256" }
-          Expand-Archive $zip "$env:RUNNER_TEMP\blood"
-          $exe = Get-ChildItem "$env:RUNNER_TEMP\blood" -Recurse -Filter blood.exe | Select-Object -First 1
-          $exe.DirectoryName >> $env:GITHUB_PATH
-          & $exe.FullName --version
-          clang --version
+      - uses: ./.github/actions/blood
       - name: Build
         shell: pwsh
         run: |
@@ -41,12 +29,26 @@ jobs:
           blood build --release -o dist\bloodlens.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-Item dist\bloodlens.exe | Select-Object Length
-      - name: Test
-        if: always()
+      - name: Look
         shell: pwsh
-        run: blood test
+        run: .github\windows\look.ps1 dist\bloodlens.exe look
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: bloodlens-windows
-          path: dist
+          path: |
+            dist
+            look
           if-no-files-found: ignore
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood
+      - name: Test
+        shell: pwsh
+        run: blood test

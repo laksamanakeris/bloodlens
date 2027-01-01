@@ -32,7 +32,7 @@ pub fn print_settings(s: Settings) -> str {
 priv fn settings_dir() -> str needs { std.sys.Env } {
     // Set in tests, so a trial run leaves the user's own settings alone.
     if std.sys.Env.var("BLOODLENS_HOME") is .Some(d) { return d.clone() }
-    "${std.sys.Env.var("HOME") ?? ""}/Library/Application Support/Bloodlens"
+    if std.os.windows() { "${std.sys.Env.var("APPDATA") ?? user_home()}\\Bloodlens" } else { "${user_home()}/Library/Application Support/Bloodlens" }
 }
 
 pub fn read_settings() -> Settings needs { std.sys.Env, std.os.Libc } {

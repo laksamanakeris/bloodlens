@@ -216,6 +216,7 @@ case "$sh" in
 esac"#
 
 fn App.open_shell(mut s: App) {
+    if std.os.windows() { s.open_term("Terminal", win_shell(s.at.name, s.at.file)); return }
     let name = s.at.name.replace("\\", "\\\\").replace("\"", "\\\"")
     s.open_term("Terminal", ["/bin/sh", "-c", SHELL, "bloodlens", name, s.at.file.clone()])
 }

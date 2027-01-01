@@ -1,0 +1,20 @@
+namespace bloodlens
+
+test "the proxy's port is read once its line is complete" {
+    assert proxy_port("Starting to serve on 127.0.0.1:644") == 0
+    assert proxy_port("Starting to serve on 127.0.0.1:64452\n") == 64452
+    assert proxy_port("Starting to serve on 127.0.0.1:64452\r\n") == 64452
+    assert proxy_port("error: no context\n") == 0
+}
+
+test "the secret path is new each time and has 128 bits" {
+    provide { std.sys.Random.Live } {
+    let a = secret_path() catch { std.os.Errno { .. } => "" }
+    let b = secret_path() catch { std.os.Errno { .. } => "" }
+    assert a.len() == 33 && a.starts_with("/") && a != b
+    }
+}
+
+test "a cluster's name can't end a PowerShell string" {
+    assert ps_quote("a'; Remove-Item x; '") == "'a''; Remove-Item x; '''"
+}

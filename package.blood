@@ -3,9 +3,9 @@ Package {
     name: "bloodlens"
     version: "0.1.2"
     entry: "bloodlens.main"
-    toolchain: "0.0.26"
-    // The engine reads sockets through libc; no C code of its own.
-    ffi: Ffi {}
+    toolchain: "0.0.30"
+    // The engine reads sockets through libc; no C code of its own. It wakes the window from its thread.
+    ffi: Ffi { symbols: ["blood_ui_post_event"] }
     deps: [
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
@@ -20,9 +20,9 @@ Package {
     // The terminal package links these for WebSocket sessions. This app opens local ones only and
     // never calls them: every cluster connection is made by kubectl.
     grants: [
-        Grant { via: ["ui.terminal", "http"], caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
-        Grant { via: ["ui.terminal", "http", "schedule"], caps: [.Clock] }
-        Grant { via: ["ui.terminal", "http", "tls"], caps: [.Fs] }
-        Grant { via: ["ui.terminal", "http", "tls.io"], caps: [.Fs, .Net] }
+        Grant { source: .Blood, via: ["ui.terminal", "http"], caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Grant { source: .Blood, via: ["ui.terminal", "http", "schedule"], caps: [.Clock] }
+        Grant { source: .Blood, via: ["ui.terminal", "http", "tls"], caps: [.Fs] }
+        Grant { source: .Blood, via: ["ui.terminal", "http", "tls.io"], caps: [.Fs, .Net] }
     ]
 }

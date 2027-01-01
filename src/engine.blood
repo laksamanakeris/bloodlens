@@ -2,11 +2,13 @@
 /// The UI thread only sends a `Cmd` and applies an `Ev`, so a slow cluster can't delay a frame.
 ///
 /// Security. The app never reads a credential and speaks no TLS of its own: Blood's TLS is
-/// unaudited. `kubectl proxy` does both, on a Unix socket in a 0700 folder, and refuses every method
+/// unaudited. `kubectl proxy` does both, behind a private `Door`, and refuses every method
 /// but reads. A write is always a separate, short `kubectl` command.
 namespace bloodlens
 
 pub enum Cmd {
+    /// The window to wake, on Windows.
+    Window(u64)
     /// Reads the contexts of one kubeconfig file, or of kubectl's default when `file` is empty.
     LoadContexts { file: str }
     Connect { at: Target }
@@ -122,24 +124,30 @@ priv linear struct Seat {
 }
 
 /// Sends events and wakes the UI.
-priv linear struct Out { evs: std.sync.Sink<Ev>, fd: i32 }
+/// `window` is the one to wake on Windows, where a window can't wait for a pipe.
+priv linear struct Out { evs: std.sync.Sink<Ev>, fd: i32, window: u64 = 0 }
 
-priv fn Out.send(o: Out, move ev: Ev) needs { std.os.Libc } {
+priv fn Out.send(o: Out, move ev: Ev) needs { std.os.Libc, WakeSys } {
     let _ = o.evs.send(move ev)
+    if std.os.target() is .Windows { let _ = WakeSys.post_event(o.window, ui.app.FD_WAKE_EVENT_KIND.to_u64(), 0, 0, 0); return }
     // A full pipe already means "wake up", so a refused byte loses nothing.
     std.os.write_raw_all(o.fd, "x") catch { std.os.Errno { .. } => () }
 }
 
-priv fn Out.share(o: Out) -> Out { Out { evs: o.evs.share(), fd: o.fd } }
+priv fn Out.share(o: Out) -> Out { Out { evs: o.evs.share(), fd: o.fd, window: o.window } }
 priv fn Out.release(move o: Out) { let Out { evs, .. } = move o; std.sync.Sink.release(move evs) }
 
 pub fn Engine.start() -> Engine
-    needs { std.sys.Env, std.sys.Poll, std.sys.Threads, std.sys.Clock, std.sys.Process, std.sys.Net, std.os.Libc }
+    needs { std.sys.Random, std.sys.Env, std.sys.Poll, std.sys.Threads, std.sys.Clock, std.sys.Process, std.sys.Net, std.os.Libc, WakeSys }
     fails { std.sys.IoError, std.os.Errno }
 {
-    let (r, w) = std.os.unix_pair_nonblocking()?
-    let ready_fd = std.os.into_raw(move r)
-    let wake_fd = std.os.into_raw(move w)
+    let ready_fd: i32 = -1
+    let wake_fd: i32 = -1
+    if !(std.os.target() is .Windows) {
+        let (r, w) = std.os.unix_pair_nonblocking()?
+        ready_fd = std.os.into_raw(move r)
+        wake_fd = std.os.into_raw(move w)
+    }
     let poller = std.sys.Poll.open()?
     let waker = poller.waker(WAKE)?
     let cmds: std.sync.Channel<Cmd> = std.sync.Channel.unbounded()
@@ -173,15 +181,17 @@ pub fn Engine.send(e: Engine, move cmd: Cmd) {
 }
 
 /// Takes everything that has arrived.
-pub fn Engine.take(e: Engine, mut into: Vec<Ev>) needs { std.os.Libc } {
-    let sink = std.bytes.Bytes.new()
-    let fd = std.os.from_raw(e.ready_fd)
-    while true {
-        let n = sink.read_from_fd_upto(fd, 4096) catch { std.os.Errno { .. } => 0 }
-        if n < 4096 { break }
-        sink.clear()
+pub fn Engine.take(e: Engine, mut into: Vec<Ev>) needs { std.os.Libc, WakeSys } {
+    if e.ready_fd >= 0 {
+        let sink = std.bytes.Bytes.new()
+        let fd = std.os.from_raw(e.ready_fd)
+        while true {
+            let n = sink.read_from_fd_upto(fd, 4096) catch { std.os.Errno { .. } => 0 }
+            if n < 4096 { break }
+            sink.clear()
+        }
+        let _ = std.os.into_raw(move fd)
     }
-    let _ = std.os.into_raw(move fd)
     let _ = e.evs.drain(mut into)
 }
 
@@ -204,8 +214,10 @@ priv fn engine_drop_seat(move s: Seat) needs { std.sys.Poll } {
 /// The environment for kubectl. An app opened from Finder gets a bare PATH, without the places
 /// where kubectl and login helpers such as `aws` live, so those are added at the end.
 pub fn child_env() -> Vec<str> needs { std.sys.Env } {
-    let home = std.sys.Env.var("HOME") ?? ""
+    let home = user_home()
     let out: Vec<str> = []
+    // An app on Windows gets the user's whole PATH.
+    if std.os.windows() { for kv in std.sys.Env.vars() { out.push("${kv.0}=${kv.1}") }; return out }
     let path = "/usr/bin:/bin:/usr/sbin:/sbin"
     for kv in std.sys.Env.vars() {
         if kv.0 == "PATH" { path = kv.1.clone() } else { out.push("${kv.0}=${kv.1}") }
@@ -222,8 +234,9 @@ const GUARD: str = r#"umask 077; d=$1; shift; mkdir "$d" || exit 1; "$@" & p=$!;
 priv struct Proxy {
     child: std.sys.IoChild
     at: Target
-    sock: str
+    door: Door
     started: u64
+    said: std.bytes.Bytes = std.bytes.Bytes.new()
     ready: bool = false
     /// The cluster behind it has answered.
     proven: bool = false
@@ -256,7 +269,7 @@ priv struct Core {
 priv linear struct JobArg { id: u64, file: str, shape: Shape, cmd: std.sys.Command, input: str, out: Out }
 
 priv fn engine_main(move seat: Seat)
-    needs { std.sys.Poll, std.sys.Threads, std.sys.Clock, std.sys.Process, std.sys.Net, std.os.Libc }
+    needs { std.sys.Random, std.sys.Poll, std.sys.Threads, std.sys.Clock, std.sys.Process, std.sys.Net, std.os.Libc, WakeSys }
 {
     let Seat { cmds, out, poller, env, dir } = move seat
     let st = Core { env: move env, dir: move dir }
@@ -269,6 +282,7 @@ priv fn engine_main(move seat: Seat)
         while cmds.try_recv() is .Ok(cmd) {
             match move cmd {
                 .Quit => running = false
+                .Window(w) => { out.window = w; if w != 0 { let _ = WakeSys.post_event(w, ui.app.FD_WAKE_EVENT_KIND.to_u64(), 0, 0, 0) } }
                 .LoadContexts { file } => {
                     let args: Vec<str> = ["config", "view", "-o", "json"]
                     if !file.is_empty() { args.push("--kubeconfig=$file") }
@@ -291,8 +305,9 @@ priv fn engine_main(move seat: Seat)
                 .Usage { id, path, every_s } => open(mut st, mut poller, Stream { id, what: .Usage, path, accept: "application/json", every: every_s * 1_000_000_000 }, out)
                 .Forward { id, ns, res, port, local } => st.tunnels.push(Tunnel { id, ns, res, port, local })
                 .Unforward { id } => end_tunnel(mut st, id)
-                .Cert { id, pem } => start_job(mut jobs, id, "", tool_cmd(st.env, "openssl", ["x509", "-noout", "-text"]), pem, .Text, out)
-                .NewWindow { id, at } => start_job(mut jobs, id, "", tool_cmd(st.env, "sh", ["-c", AGAIN, "sh", at.name, at.file]), "", .Text, out)
+                .Cert { id, pem } => start_job(mut jobs, id, "", if std.os.windows() { ps_cmd(st.env, powershell(WIN_CERT)) } else { tool_cmd(st.env, "openssl", ["x509", "-noout", "-text"]) }, pem, .Text, out)
+                .NewWindow { id, at } => start_job(mut jobs, id, "", if std.os.windows() { ps_cmd(st.env, win_again(std.os.current_pid(), at.name, at.file)) } else { tool_cmd(st.env, "sh", ["-c", AGAIN, "sh", at.name, at.file]) }, "", .Text, out)
+                .Clouds { id, .. } if std.os.windows() => out.send(.Ran { id, ok: false, out: "this doesn't work on Windows yet" })
                 .Clouds { id, cloud } => start_job(mut jobs, id, "", tool_cmd(st.env, "sh", ["-c", CLOUD_SH, "sh", cloud]), "", .Text, out)
                 .Stop { id } => {
                     if stream_ix(st, id) is .Some(i) { drop_stream(mut st, i, mut poller) }
@@ -345,13 +360,13 @@ const AGAIN: str = r#"nohup "$(ps -o comm= -p $PPID)" "$@" > /dev/null 2>&1 < /d
 
 /// What went wrong, or how to get the tool when this Mac doesn't have it.
 pub fn install_hint(name: str, text: str) -> str {
-    if text.starts_with("env: $name: No such file") { "$name isn't installed. Get it with: brew install $name" } else { text.clone() }
+    if text.starts_with("env: $name: No such file") { missing_tool(name) } else { text.clone() }
 }
 
 /// `env` finds the program on the PATH given to the child, not on the app's own.
 priv fn tool_cmd(env: Vec<str>, name: str, args: [str]) -> std.sys.Command {
-    let cmd = std.sys.command("/usr/bin/env")
-    cmd.args.push(name.clone())
+    let cmd = std.sys.command(if std.os.windows() { name } else { "/usr/bin/env" })
+    if !std.os.windows() { cmd.args.push(name.clone()) }
     for a in args { cmd.args.push(a.clone()) }
     cmd.env = .Some(env.clone())
     // Helm waits for its hooks, and `sh` looks through many cloud accounts.
@@ -359,8 +374,10 @@ priv fn tool_cmd(env: Vec<str>, name: str, args: [str]) -> std.sys.Command {
     cmd
 }
 
+priv fn ps_cmd(env: Vec<str>, line: [str]) -> std.sys.Command { tool_cmd(env, line[0], line[1..line.len()]) }
+
 priv fn start_job(mut jobs: Vec<std.sys.Thread<()>>, id: u64, file: str, move cmd: std.sys.Command, input: str, shape: Shape, out: Out)
-    needs { std.sys.Threads, std.sys.Process, std.os.Libc }
+    needs { std.sys.Threads, std.sys.Process, std.os.Libc, WakeSys }
 {
     match std.sys.Thread.spawn(JobArg { id, file: file.clone(), shape, cmd: move cmd, input: input.clone(), out: out.share() }, { move a => run_job(move a) }) {
         .Ok(t) => jobs.push_linear(move t)
@@ -373,9 +390,9 @@ priv fn start_job(mut jobs: Vec<std.sys.Thread<()>>, id: u64, file: str, move cm
     }
 }
 
-priv fn run_job(move a: JobArg) needs { std.sys.Process, std.os.Libc } {
+priv fn run_job(move a: JobArg) needs { std.sys.Process, std.os.Libc, WakeSys } {
     let JobArg { id, file, shape, cmd, input, out } = move a
-    let name = cmd.args[0].clone()
+    let name = if std.os.windows() { cmd.program.clone() } else { cmd.args[0].clone() }
     let (ok, text) = try {
         let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
         if !input.is_empty() { child.write_all(input) catch { std.sys.IoError { .. } => () } }
@@ -383,7 +400,7 @@ priv fn run_job(move a: JobArg) needs { std.sys.Process, std.os.Libc } {
         let res = child.close()?
         let ok = res.status is .Code { code: 0 }
         (ok, if ok { res.stdout.clone() } else if res.timed_out { "$name took too long" } else { install_hint(name, res.stderr.trim()) })
-    } catch { std.sys.IoError { kind, .. } => (false, "couldn't run $name: ${kind.message()}") }
+    } catch { std.sys.IoError { kind, .. } => (false, if kind is .NotFound { missing_tool(name) } else { "couldn't run $name: ${kind.message()}" }) }
     if !(shape is .Text) {
         if ok {
             try { out.send(.Page { id, page: parse_helm(shape, text)?, first: true, last: true }) }
@@ -411,26 +428,31 @@ priv fn reap(mut jobs: Vec<std.sys.Thread<()>>, all: bool) {
 
 // Proxy --------------------------------------------------------------------------------------------
 
-priv fn connect(mut st: Core, at: Target, out: Out) needs { std.sys.Process, std.sys.Clock, std.os.Libc } {
+priv fn connect(mut st: Core, at: Target, out: Out) needs { std.sys.Random, std.sys.Process, std.sys.Clock, std.os.Libc, WakeSys } {
     st.generation += 1
     let dir = "${st.dir}-${st.generation}"
-    let sock = "$dir/k.sock"
-    if sock.len() > std.os.UNIX_PATH_MAX { out.send(.ConnectFailed { at: at.clone(), why: "the temporary folder's path is too long for a socket" }); return }
-    let cmd = std.sys.command("/bin/sh")
-    for a in ["-c", GUARD, "bloodlens", dir, "kubectl", "proxy", "--unix-socket=$sock", "--reject-methods=^(POST|PUT|PATCH|DELETE|CONNECT)$$"] { cmd.args.push(a.clone()) }
+    let door = Door { sock: "$dir/k.sock" }
+    if std.os.windows() {
+        door = Door { base: secret_path() catch { std.os.Errno { code } => { out.send(.ConnectFailed { at: at.clone(), why: "Windows gave no random numbers (system error $code)" }); return } } }
+    } else if door.sock.len() > std.os.UNIX_PATH_MAX { out.send(.ConnectFailed { at: at.clone(), why: "the temporary folder's path is too long for a socket" }); return }
+    // On Windows the child is in a job that the system ends with the app, so it needs no guard.
+    let cmd = std.sys.command(if std.os.windows() { "kubectl" } else { "/bin/sh" })
+    if std.os.windows() { for a in ["proxy", "--address=127.0.0.1", "--port=0", "--api-prefix=${door.base}/"] { cmd.args.push(a.clone()) } }
+    else { for a in ["-c", GUARD, "bloodlens", dir, "kubectl", "proxy", "--unix-socket=${door.sock}"] { cmd.args.push(a.clone()) } }
+    cmd.args.push("--reject-methods=^(POST|PUT|PATCH|DELETE|CONNECT)$$")
     for a in at.args() { cmd.args.push(a.clone()) }
     cmd.env = .Some(st.env.clone())
     let opts = std.sys.SpawnOptions { own_group: true, ..std.sys.SpawnOptions.piped() }
     try {
         let child = std.sys.spawn_io(cmd, opts)?
         st.kinds = builtin_kinds()
-        st.proxy.push_linear(Proxy { child: move child, at: at.clone(), sock, started: std.sys.Clock.now() })
-    } catch { std.sys.IoError { kind, .. } => out.send(.ConnectFailed { at: at.clone(), why: "couldn't start kubectl: ${kind.message()}" }) }
+        st.proxy.push_linear(Proxy { child: move child, at: at.clone(), door: move door, started: std.sys.Clock.now() })
+    } catch { std.sys.IoError { kind, .. } => out.send(.ConnectFailed { at: at.clone(), why: if kind is .NotFound { missing_tool("kubectl") } else { "couldn't start kubectl: ${kind.message()}" } }) }
 }
 
 /// Drains the proxy's error output, and notices when its socket starts to answer.
 priv fn tend_proxy(mut st: Core, mut poller: std.sys.Poller, out: Out)
-    needs { std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Net, std.os.Libc }
+    needs { std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Net, std.os.Libc, WakeSys }
 {
     let p = try { st.proxy.pop_linear()? } catch { NotFound {} => return }
     let failed = ""
@@ -439,7 +461,12 @@ priv fn tend_proxy(mut st: Core, mut poller: std.sys.Poller, out: Out)
     if p.errors.len() > 16_384 { p.errors.clear() }
     if !p.ready {
         let waited = std.sys.Clock.now() - p.started
-        became_ready = try { std.sys.Net.close_quiet(std.os.unix_connect(p.sock)?); true } catch { std.os.Errno { .. } => false }
+        if std.os.windows() {
+            // It prints the port that it got, once it listens.
+            let _ = p.child.read_stdout_within(mut p.said, 0) catch { std.sys.IoError { .. } => 0 }
+            p.door.port = proxy_port(p.said.to_str() ?? "")
+            became_ready = p.door.port != 0
+        } else { became_ready = try { std.sys.Net.close_quiet(std.os.unix_connect(p.door.sock)?); true } catch { std.os.Errno { .. } => false } }
         if became_ready { p.ready = true } else {
             let text = p.errors.to_str() ?? ""
             if text.contains("rror") || text.contains("not found") || waited > 15_000_000_000 {
@@ -455,7 +482,7 @@ priv fn tend_proxy(mut st: Core, mut poller: std.sys.Poller, out: Out)
 }
 
 priv fn open_own(mut st: Core, mut poller: std.sys.Poller, what: What, path: str, accept: str, out: Out)
-    needs { std.sys.Poll, std.sys.Clock, std.sys.Net, std.sys.Process, std.os.Libc }
+    needs { std.sys.Poll, std.sys.Clock, std.sys.Net, std.sys.Process, std.os.Libc, WakeSys }
 {
     st.next_own += 1
     let id = st.next_own
@@ -464,7 +491,7 @@ priv fn open_own(mut st: Core, mut poller: std.sys.Poller, what: What, path: str
 
 /// Ends a connection that never worked.
 priv fn give_up(mut st: Core, mut poller: std.sys.Poller, why: str, out: Out)
-    needs { std.sys.Poll, std.sys.Net, std.sys.Process, std.os.Libc }
+    needs { std.sys.Poll, std.sys.Net, std.sys.Process, std.os.Libc, WakeSys }
 {
     let at = if st.proxy.len() > 0 { st.proxy[0].at.clone() } else { Target {} }
     close_all(mut st, mut poller)
@@ -481,14 +508,13 @@ priv fn end_child(mut st: Core, id: u64) needs { std.sys.Process } {
     let .Some(i) = st.children.find_index({ c => c.id == id }) else { return }
     let c = st.children.swap_remove(i) catch { NotFound {} => return }
     let Child { io, .. } = move c
-    io.close_stdin()
-    let _ = io.wait_within(1_000_000_000) catch { std.sys.IoError { .. } => .None }
+    if !std.os.windows() { io.close_stdin(); let _ = io.wait_within(1_000_000_000) catch { std.sys.IoError { .. } => .None } }
     io.abort()
 }
 
 /// Starts tunnels that are due, and notices when one opens or ends. A pod behind a tunnel goes away
 /// with every rollout, so an ended one starts again on the same port.
-priv fn tend_tunnels(mut st: Core, out: Out) needs { std.sys.Process, std.sys.Clock, std.os.Libc } {
+priv fn tend_tunnels(mut st: Core, out: Out) needs { std.sys.Process, std.sys.Clock, std.os.Libc, WakeSys } {
     let now = std.sys.Clock.now()
     for i in 0..st.tunnels.len() {
         let id = st.tunnels[i].id
@@ -496,8 +522,8 @@ priv fn tend_tunnels(mut st: Core, out: Out) needs { std.sys.Process, std.sys.Cl
         if at is .None {
             if st.tunnels[i].due > now || st.proxy.len() == 0 { continue }
             let t = st.tunnels[i].clone()
-            let cmd = std.sys.command("/bin/sh")
-            for a in ["-c", HOLD, "bloodlens", "kubectl"] { cmd.args.push(a.clone()) }
+            let cmd = std.sys.command(if std.os.windows() { "kubectl" } else { "/bin/sh" })
+            if !std.os.windows() { for a in ["-c", HOLD, "bloodlens", "kubectl"] { cmd.args.push(a.clone()) } }
             for a in st.proxy[0].at.args() { cmd.args.push(a.clone()) }
             for a in ["--namespace=${t.ns}", "port-forward", "--address=127.0.0.1", t.res.clone(), "${if t.local == 0 { "" } else { "${t.local}" }}:${t.port}"] { cmd.args.push(a.clone()) }
             cmd.env = .Some(st.env.clone())
@@ -536,40 +562,39 @@ pub fn forwarded_port(said: str) -> u64 {
     0
 }
 
-priv fn close_all(mut st: Core, mut poller: std.sys.Poller) needs { std.sys.Poll, std.sys.Net, std.sys.Process } {
+priv fn close_all(mut st: Core, mut poller: std.sys.Poller) needs { std.sys.Poll, std.sys.Net, std.sys.Process, std.os.Libc } {
     while st.tunnels.len() > 0 { let id = st.tunnels[0].id; end_tunnel(mut st, id) }
     close_streams(mut st, mut poller)
 }
 
 /// Ends the proxy and all that goes through it. Tunnels stand on their own.
-priv fn close_streams(mut st: Core, mut poller: std.sys.Poller) needs { std.sys.Poll, std.sys.Net, std.sys.Process } {
+priv fn close_streams(mut st: Core, mut poller: std.sys.Poller) needs { std.sys.Poll, std.sys.Net, std.sys.Process, std.os.Libc } {
     while st.streams.len() > 0 { drop_stream(mut st, st.streams.len() - 1, mut poller) }
     while st.proxy.len() > 0 {
         let p = try { st.proxy.pop_linear()? } catch { NotFound {} => return }
         let Proxy { child, .. } = move p
         // Closing its input is what stops the guard; it then stops kubectl and removes the folder.
-        child.close_stdin()
-        let _ = child.wait_within(2_000_000_000) catch { std.sys.IoError { .. } => .None }
+        if !std.os.windows() { child.close_stdin(); let _ = child.wait_within(2_000_000_000) catch { std.sys.IoError { .. } => .None } }
         child.abort()
     }
 }
 
 // Streams ------------------------------------------------------------------------------------------
 
-priv fn hang_up(mut s: Stream, mut poller: std.sys.Poller) needs { std.sys.Poll, std.sys.Net } {
+priv fn hang_up(mut s: Stream, mut poller: std.sys.Poller) needs { std.sys.Poll, std.sys.Net, std.os.Libc } {
     if s.raw < 0 { return }
     std.sys.Poll.deregister(mut poller, s.raw) catch { std.sys.IoError { .. } => () }
     std.sys.Net.close_quiet(std.os.from_raw(s.raw))
     s.raw = -1
 }
 
-priv fn drop_stream(mut st: Core, i: u64, mut poller: std.sys.Poller) needs { std.sys.Poll, std.sys.Net } {
+priv fn drop_stream(mut st: Core, i: u64, mut poller: std.sys.Poller) needs { std.sys.Poll, std.sys.Net, std.os.Libc } {
     hang_up(mut st.streams[i], mut poller)
     let _ = st.streams.swap_remove(i) catch { NotFound {} => return }
 }
 
 priv fn open(mut st: Core, mut poller: std.sys.Poller, move s: Stream, out: Out)
-    needs { std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Net, std.os.Libc }
+    needs { std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Net, std.os.Libc, WakeSys }
 {
     if stream_ix(st, s.id) is .Some(i) { drop_stream(mut st, i, mut poller) }
     st.streams.push(move s)
@@ -593,23 +618,24 @@ priv fn target(s: Stream) -> str {
 /// Sends the stream's request on a new connection. HTTP/1.0 makes the server end a body by closing,
 /// so there are no chunks to decode.
 priv fn request(mut st: Core, i: u64, mut poller: std.sys.Poller, out: Out)
-    needs { std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Net, std.os.Libc }
+    needs { std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Net, std.os.Libc, WakeSys }
 {
-    let sock = if st.proxy.len() > 0 { st.proxy[0].sock.clone() } else { "" }
-    let head = "GET ${target(st.streams[i])} HTTP/1.0\r\nHost: localhost\r\nAccept: ${st.streams[i].accept}\r\n\r\n"
+    let door = if st.proxy.len() > 0 { st.proxy[0].door.clone() } else { Door {} }
+    let head = "GET ${door.base}${target(st.streams[i])} HTTP/1.0\r\nHost: localhost\r\nAccept: ${st.streams[i].accept}\r\n\r\n"
     let id = st.streams[i].id
     st.streams[i].rx.clear()
     st.streams[i].head_done = false
     st.streams[i].length = .None
-    let why = try { st.streams[i].raw = dial(sock, head, id, mut poller)?; "" }
+    let why = try { st.streams[i].raw = dial(door, head, id, mut poller)?; "" }
         catch { std.sys.IoError { kind, .. } => "no answer from kubectl proxy: ${kind.message()}" }
     if !why.is_empty() { st.lost = true; fail_stream(mut st, i, mut poller, out, why) }
 }
 
-priv fn dial(sock: str, head: str, id: u64, mut poller: std.sys.Poller) -> i32
-    needs { std.sys.Poll, std.sys.Net, std.os.Libc } fails { std.sys.IoError }
+priv fn dial(door: Door, head: str, id: u64, mut poller: std.sys.Poller) -> i32
+    needs { std.sys.Poll, std.sys.Net, std.os.Libc, WakeSys } fails { std.sys.IoError }
 {
-    let fd = try { std.os.unix_connect(sock)? } catch { std.os.Errno { code } => fail std.sys.io_of(code, sock) }
+    let fd = if std.os.windows() { std.sys.Net.connect(std.sys.SocketAddr.localhost(door.port.to_u16()), .None)? }
+        else { try { std.os.unix_connect(door.sock)? } catch { std.os.Errno { code } => fail std.sys.io_of(code, door.sock) } }
     errdefer std.sys.Net.close_quiet(move fd)
     std.sys.Net.send(fd, head)?
     std.sys.Net.set_nonblocking(fd, true)?
@@ -619,7 +645,7 @@ priv fn dial(sock: str, head: str, id: u64, mut poller: std.sys.Poller) -> i32
 
 /// Reports a failure. Lists, watches and logs try again, more slowly each time.
 priv fn fail_stream(mut st: Core, i: u64, mut poller: std.sys.Poller, out: Out, why: str)
-    needs { std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Net, std.os.Libc }
+    needs { std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Net, std.os.Libc, WakeSys }
 {
     if st.streams[i].what is .Probe { give_up(mut st, mut poller, why, out); return }
     hang_up(mut st.streams[i], mut poller)
@@ -640,7 +666,7 @@ priv fn fail_stream(mut st: Core, i: u64, mut poller: std.sys.Poller, out: Out, 
 }
 
 priv fn retry_due(mut st: Core, mut poller: std.sys.Poller, out: Out)
-    needs { std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Net, std.os.Libc }
+    needs { std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Net, std.os.Libc, WakeSys }
 {
     let now = std.sys.Clock.now()
     let i: u64 = 0
@@ -652,7 +678,7 @@ priv fn retry_due(mut st: Core, mut poller: std.sys.Poller, out: Out)
 
 /// Reads what a socket has and hands over whatever is complete.
 priv fn pump(mut st: Core, i: u64, mut poller: std.sys.Poller, out: Out)
-    needs { std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Net, std.os.Libc }
+    needs { std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Net, std.os.Libc, WakeSys }
 {
     if st.streams[i].raw < 0 { return }
     let eof = read_all(mut st.streams[i])
@@ -678,12 +704,12 @@ priv fn pump(mut st: Core, i: u64, mut poller: std.sys.Poller, out: Out)
 }
 
 /// Reads until the socket is empty. True once the server has closed it.
-priv fn read_all(mut s: Stream) -> bool needs { std.os.Libc } {
+priv fn read_all(mut s: Stream) -> bool needs { std.sys.Net, std.os.Libc } {
     let fd = std.os.from_raw(s.raw)
     let eof = false
     while s.rx.len() <= MAX_BODY {
-        let n = try { s.rx.read_from_fd_upto(fd, 1024 * 1024)? } catch {
-            std.os.Errno { code } => { eof = code != std.os.EAGAIN && code != std.os.EINTR; break }
+        let n = try { std.sys.Net.recv_upto(fd, mut s.rx, 1024 * 1024)? } catch {
+            std.sys.IoError { kind, .. } => { eof = !(kind is .WouldBlock); break }
         }
         if n == 0 { eof = true; break }
     }
@@ -714,7 +740,7 @@ priv fn last_newline(b: [u8]) -> u64 {
 }
 
 /// False when the server ended the watch with an error, such as a resource version it forgot.
-priv fn take_changes(mut s: Stream, out: Out) -> bool needs { std.os.Libc } {
+priv fn take_changes(mut s: Stream, out: Out) -> bool needs { std.os.Libc, WakeSys } {
     let end = last_newline(s.rx.view_of())
     if end == 0 { return true }
     let items: Vec<Change> = []
@@ -739,7 +765,7 @@ priv fn take_changes(mut s: Stream, out: Out) -> bool needs { std.os.Libc } {
     good
 }
 
-priv fn take_lines(mut s: Stream, out: Out, eof: bool) needs { std.os.Libc } {
+priv fn take_lines(mut s: Stream, out: Out, eof: bool) needs { std.os.Libc, WakeSys } {
     let end = if eof { s.rx.len() } else { last_newline(s.rx.view_of()) }
     if end == 0 { return }
     let lines: Vec<str> = []
@@ -757,7 +783,7 @@ priv fn take_lines(mut s: Stream, out: Out, eof: bool) needs { std.os.Libc } {
 
 /// The server closed the connection: act on the finished answer.
 priv fn finish(mut st: Core, i: u64, mut poller: std.sys.Poller, out: Out)
-    needs { std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Net, std.os.Libc }
+    needs { std.sys.Poll, std.sys.Clock, std.sys.Process, std.sys.Net, std.os.Libc, WakeSys }
 {
     let what = st.streams[i].what
     let id = st.streams[i].id

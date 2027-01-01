@@ -3,7 +3,7 @@
 namespace bloodlens
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, std.sys.Threads.Live, ui.WindowHost, pty.PtySys, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+    provide { std.sys.Host, std.os.Libc, WakeSys, std.sys.Threads.Live, ui.WindowHost, pty.PtySys, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
         std.sys.Process.ignore_sigpipe()
         try { run()?; 0 } catch {
             std.sys.IoError { kind, .. } => { std.sys.Stdio.eprintln("bloodlens: ${kind.message()}"); 1 }
@@ -14,7 +14,7 @@ pub fn main() -> u8 {
 
 priv enum Wake { App(Msg), Arrived, Tty }
 
-priv fn run() needs { std.sys.Host, std.os.Libc, std.sys.Threads, ui.WindowHost, pty.PtySys, ui.desktop.Host } fails { std.sys.IoError, std.os.Errno } {
+priv fn run() needs { std.sys.Host, std.os.Libc, WakeSys, std.sys.Threads, ui.WindowHost, pty.PtySys, ui.desktop.Host } fails { std.sys.IoError, std.os.Errno } {
     let engine = Engine.start()?
     let args = std.os.args()
     let s = App { mono: std.sys.Clock.now(), wall: wall_s() }
@@ -36,6 +36,7 @@ priv fn run() needs { std.sys.Host, std.os.Libc, std.sys.Threads, ui.WindowHost,
     let trace = std.sys.Env.var("BLOODLENS_TRACE") is .Some(_)
     let seen: u64 = 0
     let running = true
+    let window: u64 = 0
     while running {
         if s.save {
             s.save = false
@@ -52,6 +53,12 @@ priv fn run() needs { std.sys.Host, std.os.Libc, std.sys.Threads, ui.WindowHost,
         flush(engine, mut s, r.window_handle(ui.app.MAIN))
         // This comes after the last drawing, so without a nudge it would show with the next tick.
         if tend_tty(mut tty, mut s, env) { r.invalidate(ui.app.MAIN); r.wake_now() }
+        if std.os.windows() {
+            let now = r.window_handle(ui.app.MAIN)
+            if now != window { window = now; engine.send(.Window(now)) }
+            engine.take(mut inbox)
+            if inbox.len() > 0 { take_in(mut inbox, mut s); r.invalidate(ui.app.MAIN); r.wake_now() }
+        }
         let fds: Vec<i32> = []
         for t in tty { fds.push(t.fd) }
         running = r.next(mut s,
@@ -60,8 +67,9 @@ priv fn run() needs { std.sys.Host, std.os.Libc, std.sys.Threads, ui.WindowHost,
                     kind: .Standard { initial_size: ui.Size { w: 1280.0, h: 800.0 }, min: .Some(ui.Size { w: 860.0, h: 480.0 }), toolbar: .Unified { sidebar_w: s.left_w() }, tabbed: true }
                 })
                 sh.on_change({ i => Wake.App(.Sized(i.w, i.h)) })
-                sh.fd(ready, .Arrived)
-                for f in fds { if f >= 0 { sh.fd(f, .Tty) } }
+                if ready >= 0 { sh.fd(ready, .Arrived) }
+                // ponytail: a terminal on Windows can't wake the window, so look 60 times a second.
+                for f in fds { if f >= 0 { sh.fd(f, .Tty) } else { sh.every("tty", std.time.millis(16), .Tty) } }
                 sh.every("second", std.time.seconds(1), .App(.Tick))
             },
             { _id, s, mut v => v.scope("app", { move m => Wake.App(move m) }) { mut v => draw(s, mut v) } },
@@ -69,7 +77,7 @@ priv fn run() needs { std.sys.Host, std.os.Libc, std.sys.Threads, ui.WindowHost,
                 s.mono = std.sys.Clock.now()
                 s.wall = wall_s()
                 match move w {
-                    .Arrived => { engine.take(mut inbox); for ev in mut inbox { s.apply(std.mem.replace(mut ev, .Ended { id: 0 })) }; inbox.clear() }
+                    .Arrived => { engine.take(mut inbox); take_in(mut inbox, mut s) }
                     // Read below, outside this closure, where the session is.
                     .Tty => ()
                     .App(.Quit) => c.quit()
@@ -119,6 +127,11 @@ priv fn run() needs { std.sys.Host, std.os.Libc, std.sys.Threads, ui.WindowHost,
     std.Vec.drain_with(move tty) { move t => t.stop() }
     r.close()
     engine.stop()
+}
+
+priv fn take_in(mut inbox: Vec<Ev>, mut s: App) {
+    for ev in mut inbox { s.apply(std.mem.replace(mut ev, .Ended { id: 0 })) }
+    inbox.clear()
 }
 
 priv fn wall_s() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000 }
@@ -174,7 +187,7 @@ priv fn flush(e: Engine, mut s: App, window: u64) needs { ui.WindowHost, ui.desk
 
 /// The system's own file picker. It opens in `~/.kube`, which Finder normally hides.
 priv fn pick_files(mut s: App) needs { ui.desktop.Host, std.sys.Env, std.os.Libc } {
-    let kube = "${std.sys.Env.var("HOME") ?? ""}/.kube"
+    let kube = "${user_home()}/.kube"
     let opts = ui.desktop.OpenFileOptions { title: .Some("Add kubeconfig files"), prompt: .Some("Add"), directory: .Some(kube), allows_multiple: true }
     let got = try { ui.desktop.open_files(opts)? } catch { _ => { s.say("Couldn't open the file picker. Set KUBECONFIG and open the app again.", true); return } }
     if got is .Some(paths) { s.update(.Added(paths.clone())) }

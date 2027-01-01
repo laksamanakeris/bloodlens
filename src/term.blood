@@ -11,7 +11,8 @@ pub fn Session.start(id: u64, args: [str], size: vt.GridSize, env: [str]) -> Ses
 {
     let path: Vec<(str, str)> = []
     for kv in env { if kv.starts_with("PATH=") { path.push(("PATH", kv[5..kv.len()].clone())) } }
-    let tty = ui.terminal.LocalSession.spawn_with_env("/usr/bin/env", args, std.sys.Env.var("HOME") ?? "/", size, path)?
+    let tty = if std.os.windows() { ui.terminal.LocalSession.spawn_with_env(args[0], args[1..args.len()], user_home(), size, [])? }
+        else { ui.terminal.LocalSession.spawn_with_env("/usr/bin/env", args, std.sys.Env.var("HOME") ?? "/", size, path)? }
     let fd = tty.wait_handle().as_raw_fd() ?? -1
     Session { id, tty: move tty, fd }
 }
