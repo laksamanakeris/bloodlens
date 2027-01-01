@@ -106,3 +106,13 @@ test "a certificate's text becomes a few facts" {
     let p = parse_cert("        Issuer: CN=ca\n            Not After : Mar 31 2027 GMT\n        Subject: CN=shop\n            X509v3 Subject Alternative Name: \n                DNS:a.x, DNS:b.x\n")
     assert p.facts.len() == 4 && p.facts[3].value == "a.x, b.x"
 }
+
+test "a certificate that is read after another object is opened says nothing" {
+    let s = App {}
+    s.certs = [7, 8]
+    s.cert_id = 8
+    s.apply(.Ran { id: 7, ok: true, out: "Subject: CN=old\nIssuer: a\nNot Before: b\nNot After : c\nd\n" })
+    assert s.toast.is_empty() && s.cert.facts.len() == 0
+    s.apply(.Ran { id: 8, ok: true, out: "Subject: CN=new\n" })
+    assert s.toast.is_empty() && s.cert.facts.len() == 1 && s.certs.len() == 0
+}

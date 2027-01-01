@@ -299,6 +299,8 @@ pub struct App {
     details_stale: bool = false
     cert: Part = Part { title: "" }
     cert_id: u64 = 0
+    /// Certificates still being read, for this object or one that was open before it.
+    certs: Vec<u64> = []
     kin: Vec<Kin> = []
     /// Of the object in the details panel, or of the whole cluster on the overview.
     charts: Vec<Chart> = []
@@ -1015,8 +1017,9 @@ pub fn App.apply(mut s: App, move ev: Ev) {
                 let k = s.current_kind()
                 s.details = parse_details(body, k, s.reveal)
                 s.watch_kin()
-                if s.details.pems.len() > 0 && s.cert.facts.len() == 0 {
+                if s.details.pems.len() > 0 && s.cert_id == 0 {
                     s.cert_id = s.id()
+                    s.certs.push(s.cert_id)
                     s.out.push(.Cert { id: s.cert_id, pem: s.details.pems[0].clone() })
                 }
                 if s.details_stale { s.ask_details() }
@@ -1053,7 +1056,10 @@ pub fn App.apply(mut s: App, move ev: Ev) {
             s.forwards[i].error = move why
             s.list_forwards()
         }
-        .Ran { id, ok, out } => if id == s.cert_id { if ok { s.cert = parse_cert(out) } }
+        .Ran { id, ok, out } => if s.certs.find_index({ c => c == id }) is .Some(i) {
+                let _ = s.certs.remove(i) ?? 0
+                if ok && id == s.cert_id { s.cert = parse_cert(out) }
+            }
             else if s.helm_text(id, ok, out) || s.cloud_ran(id, ok, out) || s.csv_ran(id, ok, out) { () }
             else if id == s.repo_id && ok && !s.over && s.kinds[s.kind].resource == "charts" { s.say(short(out), false); s.load() }
             else if !s.dock_ran(id, ok, out) { s.say(short(out), !ok) }

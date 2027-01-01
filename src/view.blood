@@ -553,12 +553,13 @@ fn topbar(s: App, mut v: ui.View<Msg>, w: f32) {
     let title = if s.over { "Overview" } else { plural(s.kinds[s.kind].kind) }
     let n = if s.over { "" } else if s.shown.len() == s.rows.len() { "${s.rows.len()}" } else { "${s.shown.len()} of ${s.rows.len()}" }
     let mid = font(12.5, ui.FACE_MEDIUM)
-    let ns = if s.ns.is_empty() { "All namespaces" } else { cut(mut v, s.ns, 160.0, mid) }
     let marks = if s.marks.len() == 0 { "" } else { "${s.marks.len()} marked" }
     // The edges, two tools, the icon and the gaps. The filter gets what the rest leaves.
     // The details panel is under the window's buttons when it is open.
     let over = if s.open { 0.0 } else { buttons_w() }
     let left = w - 156.0 - over - v.measure_text(n, font(12.5, ui.FACE_TABULAR_MONO))
+    // The title keeps 70 points.
+    let ns = if s.ns.is_empty() { if left < 218.0 { "All" } else { "All namespaces" } } else { cut(mut v, s.ns, std.num.max(std.num.min(left - 118.0, 160.0), 30.0), mid) }
     if s.over || s.kinds[s.kind].namespaced { left -= v.measure_text(ns, mid) + 48.0 }
     if s.has_findings() { left -= 36.0 }
     if !marks.is_empty() { left -= v.measure_text(marks, mid) + 48.0 }
