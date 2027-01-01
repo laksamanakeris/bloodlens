@@ -12,7 +12,8 @@ pub fn parse_settings(text: str) -> Settings {
         let f = l.split("\t")
         if f.len() == 2 && f[0] == "kubeconfig" && !f[1].is_empty() { out.files.push(f[1].clone()) }
         if f.len() == 2 && f[0] == "star" { out.stars.push(f[1].clone()) }
-        if f.len() == 3 && f[0] == "size" { let n = std.num.parse_u64(f[2]) ?? 0; if n > 0 && n < 10_000 { out.sizes.push((f[1].clone(), n.to_f32())) } }
+        // Only a column can be 0 wide: it had no room.
+        if f.len() == 3 && f[0] == "size" { let n = std.num.parse_u64(f[2]) ?? 10_000; if (n > 0 || f[1].contains("/")) && n < 10_000 { out.sizes.push((f[1].clone(), n.to_f32())) } }
         if f.len() == 3 && f[0] == "pin" { out.pins.push(Target { file: f[1].clone(), name: f[2].clone() }) }
         if f.len() == 4 && f[0] == "alias" && !f[3].is_empty() { out.aliases.push((Target { file: f[1].clone(), name: f[2].clone() }, f[3].clone())) }
         if f.len() >= 3 && f[0] == "order" && !f[1].is_empty() {

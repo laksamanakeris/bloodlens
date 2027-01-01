@@ -416,6 +416,26 @@ test "the namespace column can be resized and keeps its width" {
     assert sizes.find_index({ z => z.0 == s.ns_key() }) is .Some(_)
 }
 
+test "a column without room stays hidden after a restart, and comes back in a wider window" {
+    let s = ready()
+    s.cols = [Col { name: "Name", wide: false }, Col { name: "Status", wide: false }, Col { name: "Age", wide: false }]
+    s.wants = [200.0, 150.0, 120.0]
+    let narrow = 24.0 + CHECK_W + 500.0
+    let (ns_w, ws) = s.widths(narrow)
+    assert ns_w == 100.0 && ws[2] == 0.0
+    let drag: Vec<(str, f32)> = []
+    for c in 0..ws.len() { drag.push((s.col_key(c), ws[c])) }
+    drag[1] = (s.col_key(1), 140.0)
+    s.update(.Resize(move drag))
+    let now = s.widths(narrow).1
+    assert now[1] == 140.0 && now[2] == 0.0
+    s.adopt(parse_settings(print_settings(s.settings())))
+    assert s.widths(narrow).1 == now
+    assert s.widths(narrow + 300.0).1[2] == 120.0
+    // A panel is never 0 wide.
+    assert parse_settings("size\tside\t0\n").sizes.is_empty()
+}
+
 test "a column header sorts on click and moves on drag" {
     let s = ready()
     let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)

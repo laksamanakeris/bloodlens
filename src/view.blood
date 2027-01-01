@@ -706,6 +706,14 @@ pub fn App.widths(s: App, w: f32) -> (f32, Vec<f32>) {
         sum += mine[c]
     }
     if !kept || sum <= 0.0 { return (ns_w, out) }
+    // One that had no room when the widths were kept comes back once there is room for it.
+    for wide in [false, true] {
+        for c in 0..out.len() {
+            if s.cols[c].wide != wide || mine[c] > 0.0 { continue }
+            if sum + s.wants[c] > body - ns_w { break }
+            mine[c] = s.wants[c]; sum += mine[c]
+        }
+    }
     for c in 0..out.len() { out[c] = mine[c] * std.num.min((body - ns_w) / sum, 1.0) }
     (ns_w, out)
 }
