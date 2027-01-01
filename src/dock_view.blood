@@ -60,8 +60,8 @@ fn terminal(s: App, mut v: ui.View<Msg>, i: u64) {
     // Once the program has ended, keys go back to the app.
     if d.over { return }
     v.on_input() { move e =>
-        if e.kind is .Key { key: .Char { ch }, .. } { if e.mods.cmd && ch == 'v' { return .Send(s.to_tab(i, .Paste)) } }
-        match term_input(e, p) { .Some(t) => .Send(s.to_tab(i, .Term(move t))), .None => .Pass }
+        if e.kind is .Key { key: .Char { ch }, .. } { if e.mods.cmd && ch == 'v' && e.mods.shift == std.os.windows() { return .Send(s.to_tab(i, .Paste)) } }
+        match term_input(e, p, std.os.windows()) { .Some(t) => .Send(s.to_tab(i, .Term(move t))), .None => .Pass }
     }
 }
 

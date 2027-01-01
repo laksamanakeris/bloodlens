@@ -684,7 +684,7 @@ priv fn App.worst_first(mut s: App) {
 /// Fills the table with the open ports, when that is the page.
 priv fn App.list_forwards(mut s: App) {
     if s.over || s.kinds.len() == 0 || s.kinds[s.kind].group != "local" { return }
-    s.cols = [Col { name: "Name", wide: false }, Col { name: "Port", wide: false }, Col { name: "On this Mac", wide: false }, Col { name: "Status", wide: false }]
+    s.cols = [Col { name: "Name", wide: false }, Col { name: "Port", wide: false }, Col { name: "On this computer", wide: false }, Col { name: "Status", wide: false }]
     s.rows.clear(); s.by_uid.clear()
     for f in s.forwards.clone() {
         let here = if f.local == 0 { "" } else { "localhost:${f.local}" }

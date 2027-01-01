@@ -66,3 +66,65 @@ pub fn missing_tool(name: str) -> str {
 pub shareable extern service WakeSys {
     fn post_event(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event";
 }
+
+/// Room at the top right for the buttons that Windows draws over the window.
+pub const WIN_BUTTONS: f32 = 138.0
+
+pub fn buttons_w() -> f32 { if std.os.windows() { WIN_BUTTONS } else { 0.0 } }
+
+/// Writes the keys in a hint the way this system names them.
+pub fn key_names(s: str) -> str { if std.os.windows() { win_keys(s) } else { s.clone() } }
+
+pub fn win_keys(s: str) -> str {
+    s.replace("⇧⌘", "Ctrl+Shift+").replace("⌘⌫", "Ctrl+Backspace").replace("⌘↩", "Ctrl+Enter").replace("⌘", "Ctrl+")
+}
+
+/// The glyph of `Segoe Fluent Icons`, or of `Segoe MDL2 Assets` on Windows 10, for a macOS symbol
+/// that Blood has no Windows glyph for. Empty when Blood has one.
+pub fn win_glyph(name: str) -> str {
+    match name {
+        "cube" | "shippingbox" => "\u{E7B8}"
+        "square.stack.3d.up" => "\u{E7C4}"
+        "square.3.layers.3d" => "\u{E81E}"
+        "cylinder.split.1x2" => "\u{E8FD}"
+        "square.grid.3x3" => "\u{F0E2}"
+        "square.grid.2x2" => "\u{ECA5}"
+        "square.on.square" => "\u{E8C8}"
+        "checkmark.square" => "\u{E73A}"
+        "key" | "key.icloud" => "\u{E8D7}"
+        "shield" | "lock.shield" => "\u{EA18}"
+        "ladybug" => "\u{EBE8}"
+        "gauge" => "\u{EC4A}"
+        "ruler" => "\u{ED5E}"
+        "point.3.connected.trianglepath.dotted" => "\u{E968}"
+        "tag" => "\u{E8EC}"
+        "books.vertical" => "\u{E8F1}"
+        "arrow.triangle.branch" | "arrow.left.arrow.right" => "\u{E8AB}"
+        "externaldrive" | "externaldrive.badge.checkmark" | "internaldrive" => "\u{EDA2}"
+        "server.rack" => "\u{E977}"
+        "person.crop.circle" => "\u{E77B}"
+        "person.text.rectangle" | "person.badge.key" => "\u{E779}"
+        "person.2" => "\u{E716}"
+        "person.3" => "\u{E902}"
+        "puzzlepiece.extension" => "\u{EA86}"
+        "chart.pie" => "\u{EB05}"
+        "chevron.up.chevron.down" | "arrow.up.arrow.down" => "\u{E8CB}"
+        "cloud" => "\u{E753}"
+        "curlybraces" => "\u{E943}"
+        "lock.open" | "lock.open.fill" => "\u{E785}"
+        "bolt.trianglebadge.exclamationmark" => "\u{E945}"
+        "cable.connector" => "\u{E71B}"
+        "play" | "playpause" => "\u{E768}"
+        "pause" => "\u{E769}"
+        "safari" => "\u{E774}"
+        "arrow.up.circle" => "\u{E74A}"
+        "forward" => "\u{E893}"
+        "backward" => "\u{E892}"
+        "arrow.down.right.and.arrow.up.left" => "\u{E73F}"
+        "arrow.uturn.left" => "\u{E7A7}"
+        _ => ""
+    }
+}
+
+/// The number of the system's icon font in Blood's Windows host (`UI_FACE_ICON`).
+pub const WIN_ICON_FACE: u8 = 7

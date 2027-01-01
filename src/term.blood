@@ -50,18 +50,21 @@ pub fn Session.resize(t: Session, size: vt.GridSize) needs { pty.PtySys } {
 pub fn new_pane(cell_w: f32, cell_h: f32, w: f32, h: f32) -> ui.terminal.PaneState {
     let m = ui.terminal.CellMetrics { cell_w, cell_h, ..ui.terminal.CellMetrics.default_mono() }
     let size = m.grid_for(w, h)
-    let p = ui.terminal.PaneState.with_platform(size.rows, size.cols, .Dark, .MacOs)
+    let p = ui.terminal.PaneState.with_platform(size.rows, size.cols, .Dark, if std.os.windows() { .Other } else { .MacOs })
     p.set_metrics(m, TERM_PT)
     p
 }
 
 /// Turns a window event into terminal input. None leaves the event to the app, as for Cmd+K.
-pub fn term_input(e: ui.InputEvent, pane: ui.terminal.PaneState) -> Option<ui.terminal.PaneInput> {
-    let mods = vt.KeyMods { shift: e.mods.shift, alt: e.mods.opt, ctrl: e.mods.ctrl, super_key: e.mods.cmd }
+/// Blood reports Ctrl on Windows as `cmd`. There the program gets Ctrl, as in Ctrl+C, and the app
+/// gets Ctrl+Shift, as in Windows Terminal.
+pub fn term_input(e: ui.InputEvent, pane: ui.terminal.PaneState, win: bool) -> Option<ui.terminal.PaneInput> {
+    let to_app = e.mods.cmd && (!win || e.mods.shift)
+    let mods = vt.KeyMods { shift: e.mods.shift, alt: e.mods.opt, ctrl: e.mods.ctrl || (win && e.mods.cmd), super_key: e.mods.cmd && !win }
     let (col, row) = pane.metrics.hit_cell(e.x, e.y, pane.term.size())
     match e.kind {
         .Key { key, repeat } => {
-            if e.mods.cmd {
+            if to_app {
                 return match key { .Char { ch } => if ch == 'c' && pane.selection is .Some(_) { .Some(.Copy) } else { .None }, _ => .None }
             }
             let k: vt.Key = match key {

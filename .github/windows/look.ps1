@@ -13,14 +13,26 @@ clusters: [{name: demo, cluster: {server: "http://127.0.0.1:18099"}}]
 contexts: [{name: demo, context: {cluster: demo, user: demo}}]
 users: [{name: demo, user: {}}]
 '@ | Set-Content $env:KUBECONFIG
+try { Set-DisplayResolution 1600 1000 -Force } catch { "look: $_" }
+"look: kubectl alone takes $([int](Measure-Command { kubectl version --client | Out-Null }).TotalMilliseconds) ms, then $([int](Measure-Command { kubectl version --client | Out-Null }).TotalMilliseconds) ms"
 $api = Start-Process python -ArgumentList '-I', "$PSScriptRoot\api.py" -PassThru -NoNewWindow
 $app = Start-Process $exe -ArgumentList 'demo' -PassThru -RedirectStandardError "$tmp\err" -RedirectStandardOutput "$tmp\out"
-Start-Sleep 12
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-$b = [Windows.Forms.SystemInformation]::VirtualScreen
-$p = New-Object Drawing.Bitmap $b.Width, $b.Height
-[Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
-$p.Save("$out\screen.png")
+function Shot($name) {
+  $b = [Windows.Forms.SystemInformation]::VirtualScreen
+  $p = New-Object Drawing.Bitmap $b.Width, $b.Height
+  [Drawing.Graphics]::FromImage($p).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
+  $p.Save("$out\$name.png")
+}
+function Keys($keys, $wait) { [Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds $wait }
+Start-Sleep 8
+[void](New-Object -ComObject WScript.Shell).AppActivate($app.Id); Start-Sleep 1
+Shot '1-overview'
+Keys '^k' 700; Keys 'pods' 700; Shot '2-palette'
+Keys '{ENTER}' 2000; Keys '{DOWN}' 300; Keys '{ENTER}' 2000; Shot '3-pods'
+Keys '{ESC}' 500; Keys '^t' 1000; Shot '4-ask'
+Keys '{ENTER}' 6000; Keys 'kubectl config current-context{ENTER}' 3000; Shot '5-terminal'
+$app.Refresh()
 "look: app running $(!$app.HasExited), exit code $($app.ExitCode), window '$($app.MainWindowTitle)', $([int]($app.WorkingSet64/1MB)) MB"
 Get-CimInstance Win32_Process -Filter "Name='kubectl.exe'" | ForEach-Object { "look: kubectl: " + ($_.CommandLine -replace '/[0-9a-f]{32}/', '/SECRET/') }
 Get-Content "$tmp\err", "$tmp\out" | ForEach-Object { "look: $_" }

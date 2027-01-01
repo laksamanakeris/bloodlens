@@ -405,7 +405,7 @@ priv fn run_job(move a: JobArg) needs { std.sys.Process, std.os.Libc, WakeSys } 
         if ok {
             try { out.send(.Page { id, page: parse_helm(shape, text)?, first: true, last: true }) }
                 catch { std.json.Bad { .. } => out.send(.Failed { id, message: "helm printed a list this app can't read", retry: false }) }
-        } else { out.send(.Failed { id, message: if text.contains("no repositories") { "You have no chart repositories yet. Press ⌘K and choose Add a chart repository." } else { move text }, retry: false }) }
+        } else { out.send(.Failed { id, message: if text.contains("no repositories") { key_names("You have no chart repositories yet. Press ⌘K and choose Add a chart repository.") } else { move text }, retry: false }) }
     }
     else if id != 0 { out.send(.Ran { id, ok, out: move text }) }
     else if !ok { out.send(.ContextsFailed { file, why: move text }) }

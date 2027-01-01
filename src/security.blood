@@ -94,7 +94,7 @@ pub fn findings_csv(body: str) -> str fails { std.json.Bad } {
 fn App.open_security(mut s: App) {
     if s.kinds.find_index({ k => k.group == TRIVY && k.resource == "vulnerabilityreports" }) is .Some(i) { s.update(.Kind(i)); return }
     s.pal = .Closed
-    s.say("The Trivy Operator does the scanning, and it isn't in this cluster. Press ⌘K to add the chart repository \"aqua https://aquasecurity.github.io/helm-charts/\", then install the chart trivy-operator.", true)
+    s.say(key_names("The Trivy Operator does the scanning, and it isn't in this cluster. Press ⌘K to add the chart repository \"aqua https://aquasecurity.github.io/helm-charts/\", then install the chart trivy-operator."), true)
 }
 
 fn App.ask_csv(mut s: App) {

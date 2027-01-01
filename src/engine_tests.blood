@@ -17,6 +17,6 @@ test "kubectl's log prefix is left out of a message" {
 }
 
 test "a missing tool says how to get it, and other errors stay as they are" {
-    assert install_hint("kubectl", "env: kubectl: No such file or directory") == "kubectl isn't installed. Get it with: brew install kubectl"
+    assert install_hint("kubectl", "env: kubectl: No such file or directory") == missing_tool("kubectl")
     assert install_hint("helm", "Error: release not found") == "Error: release not found"
 }

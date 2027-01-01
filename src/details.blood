@@ -160,7 +160,7 @@ priv fn service(spec: std.json.DocNode, k: Kind, ns: str, name: str, mut out: De
         let to = if x.get("targetPort") is .Some(t) { t.as_str() ?? t.encode() } else { "" }
         let label = node_str(x, "name")
         let udp = node_str(x, "protocol") == "UDP"
-        p.facts.push(Fact { key: if label.is_empty() { "Port" } else { label }, value: "$port to $to${if udp { " UDP" } else { ", forward to this Mac" }}", act: if udp { .None } else { .Some(.Forward("service/$name", ns.clone(), port)) } })
+        p.facts.push(Fact { key: if label.is_empty() { "Port" } else { label }, value: "$port to $to${if udp { " UDP" } else { ", forward to this computer" }}", act: if udp { .None } else { .Some(.Forward("service/$name", ns.clone(), port)) } })
     }
     out.parts.push(move p)
 }
@@ -223,7 +223,7 @@ priv fn boxes(root: std.json.DocNode, spec: std.json.DocNode, status: std.json.D
                     let port = number(x, "containerPort")
                     let label = node_str(x, "name")
                     let tcp = node_str(x, "protocol") != "UDP"
-                    p.facts.push(Fact { key: if label.is_empty() { "Port" } else { "Port $label" }, value: "$port${if pod && tcp { ", forward to this Mac" } else { "" }}", act: if pod && tcp { .Some(.Forward("pod/$name", ns.clone(), port)) } else { .None } })
+                    p.facts.push(Fact { key: if label.is_empty() { "Port" } else { "Port $label" }, value: "$port${if pod && tcp { ", forward to this computer" } else { "" }}", act: if pod && tcp { .Some(.Forward("pod/$name", ns.clone(), port)) } else { .None } })
                 }
             }
             if c.get("resources") is .Some(r) {

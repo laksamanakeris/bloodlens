@@ -51,6 +51,13 @@ fn cut(mut v: ui.View<Msg>, text: str, w: f32, f: ui.Font) -> str {
 }
 
 fn icon(mut v: ui.View<Msg>, key: str, name: str, pt: f32, c: ui.Color) {
+    if std.os.windows() {
+        let g = win_glyph(name)
+        if !g.is_empty() {
+            v.col(key, ui.Box { w: .Fixed(pt + 5.0), h: .Fixed(pt + 5.0), align: .Center, justify: .Center }) { mut v => v.text("g", g, text_style(mut v, c, pt, WIN_ICON_FACE)) }
+            return
+        }
+    }
     v.icon(key, name, ui.Size { w: pt + 5.0, h: pt + 5.0 }, ui.IconSpec { pt_size: pt, weight: 1, tint: .Color { color: c } })
 }
 
@@ -61,7 +68,7 @@ fn pill(mut v: ui.View<Msg>, key: str, label: str, strong: bool, msg: Msg) {
         bg: .Some(bg), hover_bg: .Some(if strong { accent() } else { tint(0.12) }), pressed_bg: .Some(if strong { fill() } else { tint(0.18) })
         color: .Some(ink()), radius: 7.0, pad: ui.Insets.xy(11.0, 0.0), font: ui.Font.aligned(12.5, ui.FACE_MEDIUM, .Center)
     })
-    v.button_box(key, label, .Hug, .Fixed(27.0), st, msg.clone())
+    v.button_box(key, key_names(label), .Hug, .Fixed(27.0), st, msg.clone())
 }
 
 pub fn draw(s: App, mut v: ui.View<Msg>) {
@@ -100,6 +107,12 @@ fn keys(s: App, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 't' }, cmd, .Ask(.Terminal))
     v.key(.Char { ch: 'j' }, cmd, .Dock(.Fold))
     v.key(.Char { ch: 'd' }, cmd, .Dock(.Split))
+    if std.os.windows() {
+        // A terminal keeps plain Ctrl for its program, so these work from inside one.
+        let both = ui.Mods { cmd: true, shift: true }
+        v.key(.Char { ch: 'k' }, both, .OpenPal(.All)); v.key(.Char { ch: 't' }, both, .Ask(.Terminal)); v.key(.Char { ch: 'j' }, both, .Dock(.Fold))
+        if s.docks.len() > 0 { v.key(.Char { ch: 'w' }, both, .Dock(.Close(s.dock))) }
+    }
     if s.docks.len() > 0 {
         if s.docks[s.dock].kind is .Edit { v.key(.Char { ch: 's' }, cmd, .Dock(.Save)) }
     }
@@ -204,7 +217,8 @@ fn tip(mut v: ui.View<Msg>, w: f32, h: f32, text: str) {
 }
 
 /// A square button with only an icon. `label` is its hint and its name for a screen reader.
-fn tool(mut v: ui.View<Msg>, key: str, name: str, label: str, c: ui.Color, msg: Msg) {
+fn tool(mut v: ui.View<Msg>, key: str, name: str, hint: str, c: ui.Color, msg: Msg) {
+    let label = key_names(hint)
     let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(tint(0.12)), pressed_bg: .Some(tint(0.18)), radius: 6.0 })
     v.stack(key, ui.Box { style: st, w: .Fixed(28.0), h: .Fixed(28.0) }) { mut v =>
         v.col("c", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", name, 12.5, c) }
@@ -300,7 +314,7 @@ fn home(s: App, mut v: ui.View<Msg>) {
         files(s, mut v)
         v.col("mid", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             let all = s.clusters()
-            v.row("top", ui.Box { h: .Fixed(TOP_H - 1.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+            v.row("top", ui.Box { h: .Fixed(TOP_H - 1.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 16.0, right: 16.0 + buttons_w() } }) { mut v =>
                 v.text("t", "Clusters", text_style(mut v, ink(), 15.0, ui.FACE_SEMIBOLD))
                 v.describe_heading()
                 v.text("n", "${all.len()}", text_style(mut v, muted(), 12.5, ui.FACE_TABULAR_MONO))
@@ -478,7 +492,7 @@ fn sidebar(s: App, mut v: ui.View<Msg>) {
     let st = v.style(ui.Style { bg: .Some(panel()), clip_children: true })
     v.col("side", ui.Box { style: st, w: .Fixed(s.side_w()), h: .Fill }) { mut v =>
         // The window's own buttons reach a little into this column.
-        v.row("up", ui.Box { h: .Fixed(TOP_H), align: .Center, pad: ui.Insets { left: 28.0 } }) { mut v =>
+        v.row("up", ui.Box { h: .Fixed(TOP_H), align: .Center, pad: ui.Insets { left: if std.os.windows() { 8.0 } else { 28.0 } } }) { mut v =>
             let bs = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(tint(0.08)), radius: 6.0, pad: ui.Insets { left: 6.0, right: 10.0 } })
             v.row("back", ui.Box { style: bs, w: .Hug, h: .Fixed(27.0), gap: 3.0, align: .Center }) { mut v =>
                 icon(mut v, "i", "chevron.left", 10.5, soft())
@@ -542,13 +556,13 @@ fn topbar(s: App, mut v: ui.View<Msg>, w: f32) {
     let ns = if s.ns.is_empty() { "All namespaces" } else { cut(mut v, s.ns, 160.0, mid) }
     let marks = if s.marks.len() == 0 { "" } else { "${s.marks.len()} marked" }
     // The edges, two tools, the icon and the gaps. The filter gets what the rest leaves.
-    let left = w - 156.0 - v.measure_text(n, font(12.5, ui.FACE_TABULAR_MONO))
+    let left = w - 156.0 - buttons_w() - v.measure_text(n, font(12.5, ui.FACE_TABULAR_MONO))
     if s.over || s.kinds[s.kind].namespaced { left -= v.measure_text(ns, mid) + 48.0 }
     if s.has_findings() { left -= 36.0 }
     if !marks.is_empty() { left -= v.measure_text(marks, mid) + 48.0 }
     title = cut(mut v, title, std.num.max(left, 60.0), font(15.0, ui.FACE_SEMIBOLD))
     left -= v.measure_text(title, font(15.0, ui.FACE_SEMIBOLD))
-    v.row("top", ui.Box { h: .Fixed(TOP_H - 1.0), gap: 8.0, align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+    v.row("top", ui.Box { h: .Fixed(TOP_H - 1.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 16.0, right: 16.0 + buttons_w() } }) { mut v =>
         icon(mut v, "i", if s.over { "chart.pie" } else { s.kinds[s.kind].icon() }, 14.0, accent())
         v.text("t", title, text_style(mut v, ink(), 15.0, ui.FACE_SEMIBOLD))
         v.describe_heading()
@@ -819,12 +833,12 @@ fn drawer(s: App, mut v: ui.View<Msg>, w: f32) {
     let .Some(i) = s.selected() else { return }
     let k = s.kinds[s.kind].clone()
     v.col("d", ui.Box { w: .Fixed(w), h: .Fill }) { mut v =>
-        v.row("t", ui.Box { h: .Fixed(TOP_H), gap: 9.0, align: .Center, pad: ui.Insets { left: 16.0, right: 10.0 } }) { mut v =>
+        v.row("t", ui.Box { h: .Fixed(TOP_H), gap: 9.0, align: .Center, pad: ui.Insets { left: 16.0, right: 10.0 + buttons_w() } }) { mut v =>
             icon(mut v, "i", k.icon(), 16.0, accent())
             let all = deeds(k)
             // The first few as buttons, and the rest behind the last one.
-            let few = std.num.min(all.len(), 4)
-            let tools: f32 = 30.0 * (few + 2 + if k.has_pods() { 1u64 } else { 0u64 }).to_f32()
+            let few = std.num.min(all.len(), if std.os.windows() { 2 } else { 4 })
+            let tools: f32 = buttons_w() + 30.0 * (few + 2 + if k.has_pods() { 1u64 } else { 0u64 }).to_f32()
             v.col("n", ui.Box { gap: 1.0, w: .Fixed(std.num.max(w - 64.0 - tools, 100.0)) }) { mut v =>
                 let name = cut(mut v, s.rows[i].name, w - 70.0 - tools, font(14.0, ui.FACE_SEMIBOLD))
                 v.text("a", name, text_style(mut v, ink(), 14.0, ui.FACE_SEMIBOLD))
@@ -1090,7 +1104,7 @@ fn palette(s: App, mut v: ui.View<Msg>) {
                 let st = v.style(ui.Style { bg: .Some(if on { tint(0.16) } else { ui.Color.clear() }), hover_bg: .Some(if on { tint(0.18) } else { tint(0.05) }), radius: 8.0, pad: ui.Insets.xy(12.0, 0.0) })
                 v.row_ix(i - first, ui.Box { style: st, h: .Fixed(34.0), align: .Center, gap: 10.0 }) { mut v =>
                     let label = cut(mut v, s.hits[i].label, 340.0, font(13.5, ui.FACE_REGULAR))
-                    let side = cut(mut v, s.hits[i].hint, 150.0, font(12.0, ui.FACE_REGULAR))
+                    let side = cut(mut v, key_names(s.hits[i].hint), 150.0, font(12.0, ui.FACE_REGULAR))
                     v.text("l", label, name)
                     v.spacer("s", .Fill, .Hug)
                     v.text("h", side, dim)
@@ -1132,7 +1146,7 @@ fn ask(s: App, mut v: ui.View<Msg>) {
                 v.spacer("s", .Fill, .Hug)
                 if s.ask is .Forward | .Install | .AddRepo {
                     let spec = search(mut v, if s.ask is .AddRepo { 330.0 } else { 230.0 })
-                    v.field("entry", if s.ask is .Forward { "Port on this Mac, or any" } else if s.ask is .Install { "Name, or namespace/name" } else { "Name and address" }, s.entry, spec, { move t => Msg.Entry(move t) })
+                    v.field("entry", if s.ask is .Forward { "Port on this computer, or any" } else if s.ask is .Install { "Name, or namespace/name" } else { "Name and address" }, s.entry, spec, { move t => Msg.Entry(move t) })
                     v.on_key(.Enter, ui.Mods {}, .Yes)
                 }
                 pill(mut v, "no", "Cancel", false, .Back)
