@@ -42,7 +42,10 @@ Keys '{ENTER}' 2000; Keys '{DOWN}' 300; Keys '{ENTER}' 2000; Shot '3-pods'
 Keys 'l' 3000; Shot '6-logs'
 Keys '{ESC}' 500; Keys '^t' 1000; Shot '4-ask'
 Keys '{ENTER}' 6000; Keys 'echo aabbccddrrssrr{ENTER}' 500; Keys 'echo aabbccddrrssrr{ENTER}' 500; Keys 'kubectl get pods -n shop{ENTER}' 6000; Shot '5-terminal'
-$app.Refresh()
+function Cpu($label) { $app.Refresh(); $a = $app.TotalProcessorTime.TotalMilliseconds; Start-Sleep 5; $app.Refresh(); "look: $label uses $([math]::Round(($app.TotalProcessorTime.TotalMilliseconds - $a) / 50, 1))% of a core" }
+Cpu 'an idle terminal'; Keys 'exit{ENTER}' 1500; Cpu 'an idle list'
+Keys '^+n' 5000; "look: windows after Ctrl+Shift+N: $(@(Get-Process bloodlens).Count)"
+Get-Process bloodlens | Where-Object Id -ne $app.Id | Stop-Process -Force; Start-Sleep 1
 "look: app running $(!$app.HasExited), exit code $($app.ExitCode), window '$($app.MainWindowTitle)', $([int]($app.WorkingSet64/1MB)) MB"
 Get-CimInstance Win32_Process -Filter "Name='kubectl.exe'" | ForEach-Object { "look: kubectl: " + ($_.CommandLine -replace '/[0-9a-f]{32}/', '/SECRET/') }
 Get-Content "$tmp\err", "$tmp\out" | ForEach-Object { "look: $_" }

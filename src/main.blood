@@ -64,6 +64,9 @@ priv fn run() needs { std.sys.Host, std.os.Libc, WakeSys, std.sys.Threads, ui.Wi
             engine.take(mut inbox)
             if inbox.len() > 0 { take_in(mut inbox, mut s); r.invalidate(ui.app.MAIN); r.wake_now() }
         }
+        // ponytail: a terminal on Windows can't wake the window, so look 60 times a second. A message
+        // would draw the window each time. This only ends the wait.
+        if std.os.windows() { r.set_idle_wait_ms(if tty.len() > 0 { 16 } else { ui.app.DEFAULT_IDLE_WAIT_MS }) }
         let fds: Vec<i32> = []
         for t in tty { fds.push(t.fd) }
         running = r.next(mut s,
@@ -73,8 +76,7 @@ priv fn run() needs { std.sys.Host, std.os.Libc, WakeSys, std.sys.Threads, ui.Wi
                 })
                 sh.on_change({ i => Wake.App(.Sized(i.w, i.h)) })
                 if ready >= 0 { sh.fd(ready, .Arrived) }
-                // ponytail: a terminal on Windows can't wake the window, so look 60 times a second.
-                for f in fds { if f >= 0 { sh.fd(f, .Tty) } else { sh.every("tty", std.time.millis(16), .Tty) } }
+                for f in fds { if f >= 0 { sh.fd(f, .Tty) } }
                 sh.every("second", std.time.seconds(1), .App(.Tick))
             },
             { _id, s, mut v => v.scope("app", { move m => Wake.App(move m) }) { mut v => draw(s, mut v) } },
