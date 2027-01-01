@@ -8,7 +8,7 @@
 <img src="icon.svg" alt="Bloodlens logo" width="110" align="left">
 
 Bloodlens is a free and open-source user interface for Kubernetes clusters.
-It is a native application for macOS, written in [Blood](https://github.com/anomalyco/blood).
+It is a native application for macOS, written in [Blood](https://github.com/anomalyco/blood). A beta for Windows is available.
 It shows the resources of a cluster, and it can change them.
 Each cluster starts read-only until you unlock it.
 
@@ -19,8 +19,9 @@ Each cluster starts read-only until you unlock it.
 ## Requirements
 
 - A Mac with Apple silicon and macOS 15 or later.
-- `kubectl`. To install it, run `brew install kubectl`.
-- `helm` 3 or 4, for the Helm pages only. To install it, run `brew install helm`.
+- For the Windows beta: a 64-bit PC with Windows 11.
+- `kubectl`. To install it, run `brew install kubectl` or `winget install Kubernetes.kubectl`.
+- `helm` 3 or 4, for the Helm pages only. To install it, run `brew install helm` or `winget install Helm.Helm`.
 
 Blood is pre-alpha, and its maker says not to use it in production. Use test clusters first.
 
@@ -59,6 +60,24 @@ macOS blocks the first start, because the app has no Apple Developer signature.
 
 For pictures and more help, read [Open Bloodlens for the first time](docs/first-start.md).
 macOS may block the app again after an update. If it does, do steps 1 to 3 again.
+
+### Install on Windows (beta)
+
+1. Open the [releases page](https://github.com/laksamanakeris/bloodlens/releases). Download `Bloodlens-windows-x64.zip` from the newest beta.
+2. To check the file, run `Get-FileHash Bloodlens-windows-x64.zip` in PowerShell. Compare the result with the SHA-256 on the release page.
+3. Right-click the zip, and click **Extract All**. Keep `bloodlens.exe` and `vcruntime140.dll` in the same folder.
+4. Install `kubectl` if it is not there: `winget install Kubernetes.kubectl`.
+5. Open `bloodlens.exe`.
+6. If Windows shows **Windows protected your PC**, click **More info**, then **Run anyway**.
+
+Windows shows this message because the app has no signature. Smart App Control can block the app fully.
+
+- To update, close the app and replace the two files.
+- To remove the app, delete its folder and `%APPDATA%\Bloodlens`.
+- Keys with `⌘` in this document use `Ctrl` on Windows.
+- **Find in cloud** does not work on Windows yet.
+
+Report problems in [Issues](https://github.com/laksamanakeris/bloodlens/issues). Include your Windows version and your processor.
 
 ## Comparison
 
@@ -167,15 +186,18 @@ If the connection fails, the app stays on this page and shows the cause.
 ## Security
 
 - The app does not read the credentials in your kubeconfig. It makes no TLS connection. `kubectl` does both.
-- All reads go through one `kubectl proxy` on a private Unix socket. The folder mode is 0700, and there is no TCP port.
+- All reads go through one `kubectl proxy`.
+  - On macOS, it uses a private Unix socket. The folder mode is 0700, and there is no TCP port.
+  - On Windows, it uses a TCP port on 127.0.0.1. It answers only on a path with a random 128-bit secret.
 - That proxy refuses POST, PUT, PATCH, DELETE and CONNECT.
 - Each cluster starts read-only. You must unlock it before a change, a terminal or a port forward.
 - When you lock a cluster, its terminals and port forwards close. The lock returns when you switch cluster or quit.
 - Each change is one `kubectl` or `helm` command. It uses your own cluster permissions.
 - Port forwards listen on 127.0.0.1 only. They end when the app ends.
-- A cluster terminal is your own shell. It can do all that you can do in Terminal.app.
+- A cluster terminal is your own shell. It can do all that you can do in Terminal.app or PowerShell.
 - The app hides secret values until you ask for them. It drops them when you close the panel.
 - The app keeps file paths, pinned names and sizes in `~/Library/Application Support/Bloodlens/settings.tsv`.
+  On Windows, the file is `%APPDATA%\Bloodlens\settings.tsv`.
   It does not change your kubeconfig.
 - **Find in cloud** only reads from the cloud. It writes the results to `clouds` in the same folder. Only you can read them.
 - **Caution:** Cloud files for Azure can hold a sign-in. Delete them when you do not need them.
@@ -188,8 +210,12 @@ If the connection fails, the app stays on this page and shows the cause.
 - We did not test Argo Rollouts and Karpenter.
 - We tested **Find in cloud** with the real `aws` tool and a fake server. We did not test the real `az` and `gcloud`.
 - The **Values** tab shows Helm values as Helm keeps them. Do not put passwords in Helm values.
-- The app runs on macOS 15 or later, on Apple silicon only. We tested it on one Mac.
+- On a Mac, the app needs macOS 15 or later and Apple silicon. We tested it on one Mac.
+- We tested the Windows beta in a Windows 11 Arm virtual machine.
+  Automatic tests run on Windows Server 2025 with an x64 processor.
+  We did not test it on a physical Intel or AMD PC, or on Windows 10.
 - The app has no Apple Developer signature. macOS blocks a downloaded copy until you allow it.
+- The Windows beta has no signature. Windows warns before the first start.
 
 ## Development
 
