@@ -174,7 +174,7 @@ If the connection fails, the app stays on this page and shows the cause.
 | ⌘O | On the clusters page: add kubeconfig files |
 | ⌘L | On the clusters page: find clusters in the cloud |
 | ⌘N, ⌘O | In a cluster: switch namespace, switch cluster |
-| Right-click a row | Everything you can do to it |
+| Right-click a row | Everything you can do to it. On a Mac, Control-click does the same everywhere |
 | Right-click a kind in the sidebar | Open it, change whether it is a favorite, or copy its name |
 | /, ⌘F | Filter. Every word must match |
 | Space, Shift with ↑ ↓, ⌘A | Mark rows, to act on several at once |

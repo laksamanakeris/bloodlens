@@ -436,6 +436,12 @@ test "a column without room stays hidden after a restart, and comes back in a wi
     assert parse_settings("size\tside\t0\n").sizes.is_empty()
 }
 
+test "Control and a click ask for the menu on a Mac only" {
+    let ctrl = ui.Mods { ctrl: true }
+    assert control_click(.Left, ctrl) == !std.os.windows()
+    assert !control_click(.Left, ui.Mods {}) && !control_click(.Right, ctrl)
+}
+
 test "a column header sorts on click and moves on drag" {
     let s = ready()
     let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)

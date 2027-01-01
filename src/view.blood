@@ -294,12 +294,23 @@ fn chip(s: App, mut v: ui.View<Msg>, key: str, name: str, label: str, strong: bo
     v.describe_label(label)
 }
 
-/// A line of the sidebar.
+/// A Mac user opens a menu with Control and a click too. On Windows that is an ordinary click.
+fn control_click(button: ui.Button, mods: ui.Mods) -> bool { button is .Left && mods.ctrl && !std.os.windows() }
+
+/// Sends `msg` on a right click, or on Control and a click on a Mac.
+fn on_menu(mut v: ui.View<Msg>, msg: Msg) {
+    v.on_right_click(msg.clone())
+    v.on_input_masked(ui.InputMask.of(.Down)) { move e => match e.kind {
+        .Down { button, .. } => if control_click(button, e.mods) { .Send(msg.clone()) } else { .Pass }
+        _ => .Pass
+    } }
+}
+
 /// A kind in the sidebar. Right-click opens a menu of actions.
 fn entry(s: App, mut v: ui.View<Msg>, i: u64) {
     nav(s, mut v, s.kinds[i].icon(), plural(s.kinds[i].kind), "", !s.over && i == s.kind, .Kind(i))
     v.on_input_masked(ui.InputMask.pointer()) { move e => match e.kind {
-        .Down { button, .. } => if button is .Right { .Send(.KindMenu(i, e.rect.x + e.x, e.rect.y + e.y)) } else { .Pass }
+        .Down { button, .. } => if button is .Right || control_click(button, e.mods) { .Send(.KindMenu(i, e.rect.x + e.x, e.rect.y + e.y)) } else { .Pass }
         _ => .Pass
     } }
 }
@@ -350,7 +361,7 @@ fn rail(s: App, mut v: ui.View<Msg>) {
                 let shown = s.display(t.clone())
                 v.col_ix(i, ui.Box { w: .Fixed(40.0), h: .Fixed(40.0) }) { mut v => badge(s, mut v, "b", shown, 40.0, t == s.at && !s.at_home()) }
                 v.on_click(.Go(t.clone()))
-                v.on_right_click(.PinMenu(t.clone()))
+                on_menu(mut v, .PinMenu(t.clone()))
                 v.describe_label(shown)
             }
         }
@@ -454,7 +465,7 @@ fn cluster_row(s: App, mut v: ui.View<Msg>, i: u64, at: (u64, u64), name_w: f32,
         tool(s, mut v, "pin", if pinned { "pin.fill" } else { "pin" }, if pinned { "Unpin" } else { "Pin to the left" }, if pinned { accent(s) } else { muted(s) }, .Pin(t.clone()))
     }
     v.on_click(.Pick(i))
-    v.on_right_click(.PinMenu(t.clone()))
+    on_menu(mut v, .PinMenu(t.clone()))
     v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
     v.describe_label(shown)
 }
@@ -577,7 +588,7 @@ fn sidebar(s: App, mut v: ui.View<Msg>) {
             icon(mut v, "c", "chevron.up.chevron.down", 9.5, muted(s))
         }
         v.on_click(.OpenPal(.Contexts))
-        v.on_right_click(.PinMenu(s.at.clone()))
+        on_menu(mut v, .PinMenu(s.at.clone()))
         v.describe_label("Switch cluster, now ${cluster_name}")
         v.scroll("kinds", ui.Box { h: .Fill, gap: 1.0, pad: ui.Insets { left: 8.0, right: 8.0, top: 8.0, bottom: 16.0 } }) { mut v =>
             v.col("over", ui.Box {}) { mut v => nav(s, mut v, "chart.pie", "Overview", "", s.over, .Overview) }
@@ -887,7 +898,7 @@ fn table(s: App, mut v: ui.View<Msg>, w: f32) {
                 }
             }
             v.on_click(.Row(r))
-            v.on_right_click(.Menu(r))
+            on_menu(mut v, .Menu(r))
             v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
             v.describe_label(s.rows[r].name)
         }
