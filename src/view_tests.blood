@@ -62,7 +62,7 @@ test "every hint of the details panel stays inside the window" {
     for i in 1..60 { show(mut w, mut s); w.input_with(mut s, ui.Input.Tick { now_ns: i * 16_000_000 }, draw, on_msg) }
     show(mut w, mut s)
     let bar = main_id(ui.key("root")).child("right").child("over").child("drawer").child("d").child("t").child("tools")
-    for tool in [bar.child("lo"), bar.index(0).child("b"), bar.index(3).child("b"), bar.child("mo"), bar.child("x")] {
+    for tool in [bar.child("lo"), bar.index(0).child("b"), bar.index(drawer_deeds() - 1).child("b"), bar.child("mo"), bar.child("x")] {
         let .Some(i) = w.slab.shown.find(tool.child("tip").child("b")) else { assert false; return }
         let r = w.slab.shown.presented[i]
         assert r.x > s.left_w() && r.x + r.w <= 1280.0

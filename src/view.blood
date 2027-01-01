@@ -54,7 +54,7 @@ fn icon(mut v: ui.View<Msg>, key: str, name: str, pt: f32, c: ui.Color) {
     if std.os.windows() {
         let g = win_glyph(name)
         if !g.is_empty() {
-            v.col(key, ui.Box { w: .Fixed(pt + 5.0), h: .Fixed(pt + 5.0), align: .Center, justify: .Center }) { mut v => v.text("g", g, text_style(mut v, c, pt, WIN_ICON_FACE)) }
+            v.col(key, ui.Box { w: .Fixed(pt + 5.0), h: .Fixed(pt + 5.0), align: .Center, justify: .Center }) { mut v => v.text("g", g, text_style(mut v, c, pt, ui.FACE_USER)) }
             return
         }
     }
@@ -326,7 +326,7 @@ fn home(s: App, mut v: ui.View<Msg>) {
                 v.on_key(.Enter, ui.Mods {}, .Connect)
                 tool(mut v, "again", "arrow.clockwise", "Read the files again", soft(), .Reload)
                 chip(mut v, "cloud", "cloud", if s.seeking.len() > 0 { "Looking..." } else { "Find in cloud" }, false, .FindClouds)
-                chip(mut v, "add", "plus", "Add kubeconfig", true, .AddFiles)
+                chip(mut v, "add", "plus", if v.width() - buttons_w() < 1000.0 { "Add" } else { "Add kubeconfig" }, true, .AddFiles)
             }
             hair(mut v, "h1")
             if !s.ctx_error.is_empty() { v.col("bad", ui.Box { pad: ui.Insets.all(14.0) }) { mut v => problem(mut v, "e", s.ctx_error) } }
@@ -829,6 +829,9 @@ fn gauge(s: App, mut v: ui.View<Msg>, i: u64, w: f32) {
 
 // Drawer -------------------------------------------------------------------------------------------
 
+/// How many deeds have a button of their own. Windows' buttons take the room of two.
+fn drawer_deeds() -> u64 { if std.os.windows() { 2 } else { 4 } }
+
 fn drawer(s: App, mut v: ui.View<Msg>, w: f32) {
     let .Some(i) = s.selected() else { return }
     let k = s.kinds[s.kind].clone()
@@ -837,7 +840,7 @@ fn drawer(s: App, mut v: ui.View<Msg>, w: f32) {
             icon(mut v, "i", k.icon(), 16.0, accent())
             let all = deeds(k)
             // The first few as buttons, and the rest behind the last one.
-            let few = std.num.min(all.len(), if std.os.windows() { 2 } else { 4 })
+            let few = std.num.min(all.len(), drawer_deeds())
             let tools: f32 = buttons_w() + 30.0 * (few + 2 + if k.has_pods() { 1u64 } else { 0u64 }).to_f32()
             v.col("n", ui.Box { gap: 1.0, w: .Fixed(std.num.max(w - 64.0 - tools, 100.0)) }) { mut v =>
                 let name = cut(mut v, s.rows[i].name, w - 70.0 - tools, font(14.0, ui.FACE_SEMIBOLD))

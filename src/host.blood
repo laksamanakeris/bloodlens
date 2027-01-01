@@ -126,5 +126,5 @@ pub fn win_glyph(name: str) -> str {
     }
 }
 
-/// The number of the system's icon font in Blood's Windows host (`UI_FACE_ICON`).
-pub const WIN_ICON_FACE: u8 = 7
+/// The system's icon font: the first is in Windows 11, the second also in Windows 10.
+pub const WIN_ICON_FONTS: [str; 2] = ["Segoe Fluent Icons", "Segoe MDL2 Assets"]

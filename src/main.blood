@@ -37,6 +37,7 @@ priv fn run() needs { std.sys.Host, std.os.Libc, WakeSys, std.sys.Threads, ui.Wi
     let seen: u64 = 0
     let running = true
     let window: u64 = 0
+    if std.os.windows() { r.font(ui.FACE_USER, WIN_ICON_FONTS[0]) }
     while running {
         if s.save {
             s.save = false
@@ -55,7 +56,11 @@ priv fn run() needs { std.sys.Host, std.os.Libc, WakeSys, std.sys.Threads, ui.Wi
         if tend_tty(mut tty, mut s, env) { r.invalidate(ui.app.MAIN); r.wake_now() }
         if std.os.windows() {
             let now = r.window_handle(ui.app.MAIN)
-            if now != window { window = now; engine.send(.Window(now)) }
+            if now != window {
+                window = now
+                engine.send(.Window(now))
+                r.with_window(ui.app.MAIN) { mut w => if !w.font(ui.FACE_USER, WIN_ICON_FONTS[0], 0) { let _ = w.font(ui.FACE_USER, WIN_ICON_FONTS[1], 0) } }
+            }
             engine.take(mut inbox)
             if inbox.len() > 0 { take_in(mut inbox, mut s); r.invalidate(ui.app.MAIN); r.wake_now() }
         }
