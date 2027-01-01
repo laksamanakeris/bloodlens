@@ -50,12 +50,6 @@ const WIN_SHELL: str = r#"$d=Join-Path ([IO.Path]::GetTempPath()) ('bloodlens-'+
 /// Prints what `parse_cert` reads from `openssl x509 -text`, which Windows doesn't have.
 pub const WIN_CERT: str = r#"$m=[regex]::Match([Console]::In.ReadToEnd(),'(?s)-----BEGIN CERTIFICATE-----(.+?)-----END'); $c=New-Object Security.Cryptography.X509Certificates.X509Certificate2(,[Convert]::FromBase64String($m.Groups[1].Value)); 'Subject: '+$c.Subject; 'Issuer: '+$c.Issuer; 'Not Before: '+$c.NotBefore.ToUniversalTime().ToString('yyyy-MM-dd HH:mm')+' UTC'; 'Not After : '+$c.NotAfter.ToUniversalTime().ToString('yyyy-MM-dd HH:mm')+' UTC'; foreach($e in $c.Extensions){ if($e.Oid.Value -eq '2.5.29.17'){ 'X509v3 Subject Alternative Name:'; $e.Format($false).Replace('DNS Name=','DNS:') } }"#
 
-/// Starts this program again, on its own. See `AGAIN` for macOS.
-pub fn win_again(pid: u32, name: str, file: str) -> Vec<str> {
-    let args = if name.is_empty() { "" } else { " -ArgumentList ${ps_quote("\"$name\"")}${if file.is_empty() { "" } else { ",${ps_quote("\"$file\"")}" }}" }
-    powershell("Start-Process -FilePath (Get-Process -Id $pid).Path$args")
-}
-
 /// How to get a tool that isn't installed.
 pub fn missing_tool(name: str) -> str {
     let how = if !std.os.windows() { "brew install $name" } else if name == "kubectl" { "winget install Kubernetes.kubectl" } else if name == "helm" { "winget install Helm.Helm" } else { "" }
@@ -107,6 +101,7 @@ pub fn win_glyph(name: str) -> str {
         "person.2" => "\u{E716}"
         "person.3" => "\u{E902}"
         "puzzlepiece.extension" => "\u{EA86}"
+        "eject" => "\u{E8CD}"
         "chart.pie" => "\u{EB05}"
         "chevron.up.chevron.down" | "arrow.up.arrow.down" => "\u{E8CB}"
         "cloud" => "\u{E753}"

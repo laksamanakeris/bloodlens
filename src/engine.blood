@@ -43,8 +43,6 @@ pub enum Cmd {
 pub enum Shape {
     /// Goes to the app as it is.
     Text
-    /// Starts another copy of the app, which outlives this one. Only a failure is told.
-    Window
     /// A list of objects, turned into a table.
     Releases, History, Charts
 }
@@ -308,7 +306,7 @@ priv fn engine_main(move seat: Seat)
                 .Forward { id, ns, res, port, local } => st.tunnels.push(Tunnel { id, ns, res, port, local })
                 .Unforward { id } => end_tunnel(mut st, id)
                 .Cert { id, pem } => start_job(mut jobs, id, "", if std.os.windows() { ps_cmd(st.env, powershell(WIN_CERT)) } else { tool_cmd(st.env, "openssl", ["x509", "-noout", "-text"]) }, pem, .Text, out)
-                .NewWindow { id, at } => start_job(mut jobs, id, "", if std.os.windows() { ps_cmd(st.env, win_again(std.os.current_pid(), at.name, at.file)) } else { tool_cmd(st.env, "sh", ["-c", AGAIN, "sh", at.name, at.file]) }, "", .Window, out)
+                .NewWindow { id, at } => if open_again(st.env, at) is .Some(why) { out.send(.Ran { id, ok: false, out: "couldn't open a window: $why" }) }
                 .Clouds { id, .. } if std.os.windows() => out.send(.Ran { id, ok: false, out: "this doesn't work on Windows yet" })
                 .Clouds { id, cloud } => start_job(mut jobs, id, "", tool_cmd(st.env, "sh", ["-c", CLOUD_SH, "sh", cloud]), "", .Text, out)
                 .Stop { id } => {
@@ -356,9 +354,20 @@ priv fn wait_ns(st: Core, now: u64) -> u64 {
 
 // kubectl ------------------------------------------------------------------------------------------
 
-/// Starts the program that runs this script, on its own. A window of its own process also keeps its
-/// own lock on changes.
-const AGAIN: str = r#"nohup "$(ps -o comm= -p $PPID)" "$@" > /dev/null 2>&1 < /dev/null &"#
+/// Starts this program again, on its own. A window of its own process also keeps its own lock on
+/// changes. Gives the reason when it can't.
+priv fn open_again(env: Vec<str>, at: Target) -> Option<str> needs { std.sys.Process } {
+    try {
+        let cmd = std.sys.command(std.sys.Process.self_path()?)
+        if !at.name.is_empty() { cmd.args.push(at.name.clone()); cmd.args.push(at.file.clone()) }
+        cmd.env = .Some(env.clone())
+        let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: false, reset_sigpipe: true, detached: true })?
+        match std.sys.IoChild.detach(move child) {
+            .Ok(_) => .None
+            .Err(e) => { let std.sys.IoDetachError { child: c, error } = move e; std.sys.IoChild.abort(move c); .Some(error.kind.message()) }
+        }
+    } catch { std.sys.IoError { kind, .. } => .Some(kind.message()) }
+}
 
 /// What went wrong, or how to get the tool when this Mac doesn't have it.
 pub fn install_hint(name: str, text: str) -> str {
@@ -396,15 +405,14 @@ priv fn run_job(move a: JobArg) needs { std.sys.Process, std.os.Libc, WakeSys } 
     let JobArg { id, file, shape, cmd, input, out } = move a
     let name = if std.os.windows() { cmd.program.clone() } else { cmd.args[0].clone() }
     let (ok, text) = try {
-        let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions { detached: shape is .Window, ..std.sys.SpawnOptions.piped() })?
+        let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
         if !input.is_empty() { child.write_all(input) catch { std.sys.IoError { .. } => () } }
         child.close_stdin()
         let res = child.close()?
         let ok = res.status is .Code { code: 0 }
         (ok, if ok { res.stdout.clone() } else if res.timed_out { "$name took too long" } else { install_hint(name, res.stderr.trim()) })
     } catch { std.sys.IoError { kind, .. } => (false, if kind is .NotFound { missing_tool(name) } else { "couldn't run $name: ${kind.message()}" }) }
-    if shape is .Window { if !ok { out.send(.Ran { id, ok, out: move text }) } }
-    else if !(shape is .Text) {
+    if !(shape is .Text) {
         if ok {
             try { out.send(.Page { id, page: parse_helm(shape, text)?, first: true, last: true }) }
                 catch { std.json.Bad { .. } => out.send(.Failed { id, message: "helm printed a list this app can't read", retry: false }) }
