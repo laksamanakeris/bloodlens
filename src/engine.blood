@@ -228,10 +228,38 @@ pub fn child_env() -> Vec<str> needs { std.sys.Env } {
     out
 }
 
-/// Runs the rest of its arguments until standard input closes, then stops them and removes the
-/// folder. The kernel closes that pipe however the app ends, so no proxy outlives it, crash included.
-/// `mkdir` fails if the folder exists, so nobody can prepare one for us.
-const GUARD: str = r#"umask 077; d=$1; shift; mkdir "$d" || exit 1; "$@" & p=$!; exec >&- 2>&-; cat >/dev/null; kill $p; wait $p; rm -rf "$d""#
+/// The app's other job, as `bloodlens --hold <folder> kubectl ...`: it runs the command until standard
+/// input closes, then stops it and removes the folder. The kernel closes that pipe however the app
+/// ends, so no kubectl outlives it, crash included. The folder may be empty, for none.
+pub const HOLD: str = "--hold"
+
+pub fn hold(args: [str]) -> u8 needs { std.sys.Process, std.os.Libc } {
+    let dir = args[0].clone()
+    // This fails if the folder exists, so nobody can prepare one for us.
+    if !dir.is_empty() { try { std.os.mkdir(dir, 448u32)? } catch { std.os.Errno { .. } => return 1 } }
+    defer { if !dir.is_empty() { std.os.remove_all(dir) catch { std.os.Errno { .. } => () } } }
+    let cmd = std.sys.command("/usr/bin/env")
+    for i in 1..args.len() { cmd.args.push(args[i].clone()) }
+    let child = try { std.sys.spawn_io(cmd, std.sys.SpawnOptions { stdin: .Null, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true })? }
+        catch { std.sys.IoError { .. } => return 127 }
+    // Lets go of its own output, so that the end of the output means the end of the program.
+    for n in [1i32, 2i32] { std.os.close(std.os.from_raw(n)) catch { std.os.Errno { .. } => () } }
+    let in_ = std.os.from_raw(0i32)
+    let some = [0u8; 64]
+    while (std.os.read(in_, mut some) catch { std.os.Errno { code } => if code == std.os.EINTR { 1u64 } else { 0u64 } }) > 0 {}
+    child.abort()
+    let _ = std.os.into_raw(move in_)
+    0
+}
+
+/// `kubectl` under `hold`. On Windows the child is in a job that the system ends with the app, so
+/// there it runs on its own.
+priv fn held_kubectl(st: Core, dir: str) -> std.sys.Command needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(if std.os.windows() { "kubectl" } else { std.sys.Process.self_path()? })
+    if !std.os.windows() { for a in [HOLD, dir.clone(), "kubectl"] { cmd.args.push(a.clone()) } }
+    cmd.env = .Some(st.env.clone())
+    cmd
+}
 
 priv struct Proxy {
     child: std.sys.IoChild
@@ -248,10 +276,6 @@ priv struct Proxy {
 /// A port forward that runs, or that waits to start again.
 priv struct Tunnel { id: u64, ns: str, res: str, port: u64, local: u64, due: u64 = 0, open: bool = false, tries: u64 = 0, said: std.bytes.Bytes = std.bytes.Bytes.new(), errors: std.bytes.Bytes = std.bytes.Bytes.new() }
 priv linear struct Child { id: u64, io: std.sys.IoChild }
-
-/// Runs its arguments until standard input closes. It lets go of its own output, so that the end of
-/// the output means the end of the program.
-const HOLD: str = r#""$@" & p=$!; exec >&- 2>&-; cat >/dev/null; kill $p; wait $p"#
 
 priv struct Core {
     env: Vec<str>
@@ -457,15 +481,14 @@ priv fn connect(mut st: Core, at: Target, out: Out) needs { std.sys.Random, std.
     if std.os.windows() {
         door = Door { base: secret_path() catch { std.os.Errno { code } => { out.send(.ConnectFailed { at: at.clone(), why: "Windows gave no random numbers (system error $code)" }); return } } }
     } else if door.sock.len() > std.os.UNIX_PATH_MAX { out.send(.ConnectFailed { at: at.clone(), why: "the temporary folder's path is too long for a socket" }); return }
-    // On Windows the child is in a job that the system ends with the app, so it needs no guard.
-    let cmd = std.sys.command(if std.os.windows() { "kubectl" } else { "/bin/sh" })
-    if std.os.windows() { for a in ["proxy", "--address=127.0.0.1", "--port=0", "--api-prefix=${door.base}/"] { cmd.args.push(a.clone()) } }
-    else { for a in ["-c", GUARD, "bloodlens", dir, "kubectl", "proxy", "--unix-socket=${door.sock}"] { cmd.args.push(a.clone()) } }
-    cmd.args.push("--reject-methods=^(POST|PUT|PATCH|DELETE|CONNECT)$$")
-    for a in at.args() { cmd.args.push(a.clone()) }
-    cmd.env = .Some(st.env.clone())
     let opts = std.sys.SpawnOptions { own_group: true, ..std.sys.SpawnOptions.piped() }
     try {
+        let cmd = held_kubectl(st, dir)?
+        cmd.args.push("proxy")
+        if std.os.windows() { for a in ["--address=127.0.0.1", "--port=0", "--api-prefix=${door.base}/"] { cmd.args.push(a.clone()) } }
+        else { cmd.args.push("--unix-socket=${door.sock}") }
+        cmd.args.push("--reject-methods=^(POST|PUT|PATCH|DELETE|CONNECT)$$")
+        for a in at.args() { cmd.args.push(a.clone()) }
         let child = std.sys.spawn_io(cmd, opts)?
         st.kinds = builtin_kinds()
         st.proxy.push_linear(Proxy { child: move child, at: at.clone(), door: move door, started: std.sys.Clock.now() })
@@ -544,11 +567,9 @@ priv fn tend_tunnels(mut st: Core, out: Out) needs { std.sys.Process, std.sys.Cl
         if at is .None {
             if st.tunnels[i].due > now || st.proxy.len() == 0 { continue }
             let t = st.tunnels[i].clone()
-            let cmd = std.sys.command(if std.os.windows() { "kubectl" } else { "/bin/sh" })
-            if !std.os.windows() { for a in ["-c", HOLD, "bloodlens", "kubectl"] { cmd.args.push(a.clone()) } }
+            let cmd = held_kubectl(st, "") catch { std.sys.IoError { .. } => continue }
             for a in st.proxy[0].at.args() { cmd.args.push(a.clone()) }
             for a in ["--namespace=${t.ns}", "port-forward", "--address=127.0.0.1", t.res.clone(), "${if t.local == 0 { "" } else { "${t.local}" }}:${t.port}"] { cmd.args.push(a.clone()) }
-            cmd.env = .Some(st.env.clone())
             st.tunnels[i].said.clear(); st.tunnels[i].errors.clear()
             try { st.children.push_linear(Child { id, io: std.sys.spawn_io(cmd, std.sys.SpawnOptions { own_group: true, ..std.sys.SpawnOptions.piped() })? }) }
                 catch { std.sys.IoError { kind, .. } => { st.tunnels[i].due = now + 5_000_000_000; out.send(.Forwarded { id, local: 0, why: "couldn't start kubectl: ${kind.message()}" }) } }
