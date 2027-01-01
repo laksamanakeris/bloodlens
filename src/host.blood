@@ -27,8 +27,13 @@ pub fn proxy_port(said: str) -> u64 {
     if f.len() == 2 { std.num.parse_u64(f[1].lines()[0].trim()) ?? 0 } else { 0 }
 }
 
-/// A PowerShell string: nothing in it is special but the quote, which is doubled.
-pub fn ps_quote(s: str) -> str { "'${s.replace("'", "''")}'" }
+/// A PowerShell string: nothing in it is special but the quote, which is doubled. PowerShell takes
+/// four curly quotes for a quote too.
+pub fn ps_quote(s: str) -> str {
+    let out = s.clone()
+    for q in ["'", "\u{2018}", "\u{2019}", "\u{201A}", "\u{201B}"] { out = out.replace(q, "$q$q") }
+    "'$out'"
+}
 
 priv const POWERSHELL: [str; 4] = ["powershell.exe", "-NoLogo", "-NoProfile", "-Command"]
 

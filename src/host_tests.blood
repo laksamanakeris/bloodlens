@@ -17,6 +17,19 @@ test "the secret path is new each time and has 128 bits" {
 
 test "a cluster's name can't end a PowerShell string" {
     assert ps_quote("a'; Remove-Item x; '") == "'a''; Remove-Item x; '''"
+    for q in ["'", "\u{2018}", "\u{2019}", "\u{201A}", "\u{201B}"] {
+        let name = "a$q; echo RAN; $q"
+        assert ps_quote(name) == "'a$q$q; echo RAN; $q$q'"
+        if !std.os.windows() { continue }
+        // PowerShell itself must see one string of 15 letters.
+        let line = powershell("${ps_quote(name)}.Length")
+        let cmd = std.sys.command(line[0])
+        for i in 1..line.len() { cmd.args.push(line[i].clone()) }
+        provide { std.sys.SystemProcess } {
+            let said = try { std.sys.Process.run(cmd)?.stdout.trim() } catch { _ => "didn't run" }
+            assert said == "15"
+        }
+    }
 }
 
 test "a hint names the keys that Windows has" {
