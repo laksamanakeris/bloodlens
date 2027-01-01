@@ -1584,7 +1584,13 @@ priv fn App.perform(mut s: App, d: Deed) {
             let id = s.open_editor("Edit ${r.name}", .Replace)
             s.out.push(.Get { id, path: k.path(r.ns, r.name), accept: YAML_ACCEPT })
         }
-        .Shell => { let a = s.kubectl(r.ns, ["exec", "-it", r.name.clone(), "--", "sh", "-c", "command -v bash >/dev/null && exec bash || exec sh"]); s.open_term(r.name, move a) }
+        .Shell => {
+            let a = s.kubectl(r.ns, ["exec", "-it", r.name.clone(), "--", "bash"])
+            let plain = s.kubectl(r.ns, ["exec", "-it", r.name.clone(), "--", "sh"])
+            let had = s.docks.len()
+            s.open_term(r.name, move a)
+            if s.docks.len() > had { s.docks[had].instead = move plain }
+        }
         .Attach => { let a = s.kubectl(r.ns, ["attach", "-it", r.name.clone()]); s.open_term("Attach ${r.name}", move a) }
         .Debug => { let a = s.kubectl(r.ns, ["debug", "-it", r.name.clone(), "--image=busybox", "--profile=general"]); s.open_term("Debug ${r.name}", move a) }
         .Drain => { let a = s.kubectl("", ["drain", r.name.clone(), "--ignore-daemonsets", "--delete-emptydir-data"]); s.open_term("Drain ${r.name}", move a) }

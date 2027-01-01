@@ -4,11 +4,53 @@ namespace bloodlens
 const TERM_PT: f32 = 12.0
 
 /// A running terminal program. The screen it draws is in the tab with the same id.
-pub linear struct Session { id: u64, tty: ui.terminal.LocalSession, fd: i32 }
+/// `dir` holds the files of `own_shell`, and goes with the session.
+pub linear struct Session { id: u64, tty: ui.terminal.LocalSession, fd: i32, dir: str = "" }
+
+/// Stands for the user's own shell in `Dock.start`. A cluster's name and its file follow.
+pub const OWN_SHELL: str = "own shell"
+
+/// Writes the files for the user's own shell into `dir`, and answers the line that starts it with
+/// `kubectl` pointed at this cluster. The current context comes from a small file ahead of the real
+/// kubeconfig, so that one is neither copied nor changed. It is set again after the shell's own
+/// startup files, which may set KUBECONFIG themselves.
+pub fn own_shell(dir: str, name: str, file: str) -> Vec<str> needs { std.sys.Env, std.os.Libc } fails { std.os.Errno } {
+    let quoted = name.replace("\\", "\\\\").replace("\"", "\\\"")
+    std.os.save_atomic("$dir/config", "apiVersion: v1\nkind: Config\ncurrent-context: \"$quoted\"\n")?
+    let rest = if !file.is_empty() { file.clone() } else { (std.sys.Env.var("KUBECONFIG") ?? "").clone() }
+    if rest.is_empty() { rest = "${user_home()}/.kube/config" }
+    let kube = "$dir/config:$rest"
+    let sh = (std.sys.Env.var("SHELL") ?? "/bin/zsh").clone()
+    let line = ["BL_KUBE=$kube", "KUBECONFIG=$kube"]
+    if sh.ends_with("/zsh") {
+        for f in [".zshenv", ".zprofile", ".zshrc"] {
+            let last = if f == ".zshrc" { ZSH_LAST } else { "" }
+            std.os.save_atomic("$dir/$f", "[ -f \"$$HOME/$f\" ] && . \"$$HOME/$f\"\n$last")?
+        }
+        for a in ["ZDOTDIR=$dir", sh, "-il"] { line.push(a.clone()) }
+    } else if sh.ends_with("/bash") {
+        std.os.save_atomic("$dir/rc", BASH_RC)?
+        for a in [sh, "--rcfile", "$dir/rc", "-i"] { line.push(a.clone()) }
+    } else { line.push(sh); line.push("-i") }
+    line
+}
+
+const ZSH_LAST: str = r#"export KUBECONFIG="$BL_KUBE" HISTFILE="$HOME/.zsh_history"
+"#
+const BASH_RC: str = r#"[ -f ~/.bash_profile ] && . ~/.bash_profile || { [ -f ~/.bashrc ] && . ~/.bashrc; }
+export KUBECONFIG="$BL_KUBE"
+"#
 
 pub fn Session.start(id: u64, args: [str], size: vt.GridSize, env: [str]) -> Session
-    needs { pty.PtySys, std.os.Libc, std.sys.Env } fails { std.sys.IoError }
+    needs { pty.PtySys, std.os.Libc, std.sys.Env } fails { std.sys.IoError, std.os.Errno }
 {
+    if args[0] == OWN_SHELL {
+        let dir = std.os.temp_dir((std.sys.Env.var("TMPDIR") ?? "/tmp").clone(), "bloodlens")?
+        let t = try { Session.start(id, own_shell(dir, args[1], args[2])?, size, env)? }
+            catch { e => { std.os.remove_all(dir) catch { std.os.Errno { .. } => () }; fail e } }
+        t.dir = move dir
+        return move t
+    }
     let path: Vec<(str, str)> = []
     for kv in env { if kv.starts_with("PATH=") { path.push(("PATH", kv[5..kv.len()].clone())) } }
     let tty = if std.os.windows() { ui.terminal.LocalSession.spawn_with_env(args[0], args[1..args.len()], user_home(), size, [])? }
@@ -18,9 +60,13 @@ pub fn Session.start(id: u64, args: [str], size: vt.GridSize, env: [str]) -> Ses
 }
 
 pub fn Session.stop(move t: Session) needs { pty.PtySys, std.os.Libc } {
-    let Session { tty, .. } = move t
+    let Session { tty, dir, .. } = move t
     let _ = tty.kill_and_close()
+    if !dir.is_empty() { std.os.remove_all(dir) catch { std.os.Errno { .. } => () } }
 }
+
+/// True when the program has ended, and not well.
+pub fn Session.failed(mut t: Session) -> bool needs { pty.PtySys } { t.tty.try_wait() is .Some(.Exited(n)) && n != 0 }
 
 /// Shows what the program printed: whether it still runs, and whether it printed anything.
 pub fn Session.read(mut t: Session, mut pane: ui.terminal.PaneState, now: u64, mut acts: Vec<ui.terminal.PaneAction>) -> (bool, bool)

@@ -160,16 +160,24 @@ priv fn tend_tty(mut tty: Vec<Session>, mut s: App, env: [str]) -> bool needs { 
             .Some(p) => {
                 let pane = move p
                 if s.docks[n].start.len() > 0 {
-                    let why = try { tty.push_linear(Session.start(s.docks[n].id, s.docks[n].start, pane.term.size(), env)?); "" } catch { std.sys.IoError { kind, .. } => kind.message() }
+                    let why = try { tty.push_linear(Session.start(s.docks[n].id, s.docks[n].start, pane.term.size(), env)?); "" } catch { std.sys.IoError { kind, .. } => kind.message(), std.os.Errno { code } => "system error $code" }
                     if !why.is_empty() { pane.feed("Couldn't start ${s.docks[n].start[0]}: $why\r\n", s.mono, mut acts); s.docks[n].over = true }
                     s.docks[n].start.clear()
                 }
                 if tty.find_index({ t => t.id == s.docks[n].id }) is .Some(t) {
                     if s.docks[n].size is .Some(z) { tty[t].resize(z); s.docks[n].size = .None }
-                    if s.docks[n].tx.len() > 0 { tty[t].write(s.docks[n].tx.view_of()); s.docks[n].tx.clear() }
+                    if s.docks[n].tx.len() > 0 {
+                        if s.docks[n].tx.view_of().find_index({ b => b == 13u8 }) is .Some(_) { s.docks[n].instead.clear() }
+                        tty[t].write(s.docks[n].tx.view_of()); s.docks[n].tx.clear()
+                    }
                     let (live, new) = tty[t].read(mut pane, s.mono, mut acts)
                     if new || !live { fresh = true }
-                    if !live {
+                    if !live && s.docks[n].instead.len() > 0 && tty[t].failed() {
+                        // Clears what the first one printed. The next round starts the other.
+                        pane.feed("\x1b[H\x1b[2J\x1b[3J", s.mono, mut acts)
+                        s.docks[n].start = std.mem.take(mut s.docks[n].instead)
+                        try { tty.swap_remove(t)?.stop() } catch { NotFound {} => () }
+                    } else if !live {
                         pane.feed("\r\n\x1b[2m[ended]\x1b[0m\r\n", s.mono, mut acts)
                         s.docks[n].over = true
                     }

@@ -89,3 +89,16 @@ test "only a real error line is red" {
     assert log_tone("[ERROR] plugin/errors: timeout") is .Bad && log_tone("ERROR no disk") is .Bad
     assert log_tone("NOERROR, then ERROR") is .Bad && log_tone("09:41 WARN slow") is .Busy
 }
+
+test "the user's own shell gets this cluster first, and its name can't break the file" {
+    if std.os.windows() { return }
+    provide { std.os.Libc, std.sys.SystemEnv } {
+        let dir = std.os.temp_dir("/tmp", "shell")?
+        defer { std.os.remove_all(dir) catch { std.os.Errno { .. } => () } }
+        let line = own_shell(dir, "a\"b\\c", "/k/one")?
+        assert line[0] == "BL_KUBE=$dir/config:/k/one" && line[1] == "KUBECONFIG=$dir/config:/k/one"
+        let text = std.bytes.Bytes.new()
+        std.os.read_file("$dir/config", mut text)?
+        assert (text.to_str() ?? "").ends_with("current-context: \"a\\\"b\\\\c\"\n")
+    }
+}

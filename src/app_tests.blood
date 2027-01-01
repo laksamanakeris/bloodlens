@@ -151,6 +151,7 @@ test "locking closes an open shell" {
     let s = ready()
     s.update(.Move(0)); s.update(.Ask(.Shell)); s.update(.Yes)
     assert s.docks.len() == 1 && s.docks[0].start[1] == "--context=test" && s.docks[0].pane is .Some(_)
+    assert std.text.join(s.docks[0].start, " ").ends_with("-- bash") && std.text.join(s.docks[0].instead, " ").ends_with("-- sh")
     s.update(.Lock)
     assert s.docks.len() == 0 && !s.unlocked
 }

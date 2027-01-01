@@ -36,6 +36,8 @@ pub struct Dock {
     pane: Option<ui.terminal.PaneState> = .None
     /// The command to start, for the main loop.
     start: Vec<str> = []
+    /// What to start instead, when that one fails before the user has entered a line.
+    instead: Vec<str> = []
     tx: std.bytes.Bytes = std.bytes.Bytes.new()
     size: Option<vt.GridSize> = .None
     /// The terminal's program has ended.
@@ -194,31 +196,11 @@ pub fn App.kubectl(s: App, ns: str, rest: [str]) -> Vec<str> {
     args
 }
 
-/// Starts the user's own shell with `kubectl` pointed at this cluster. The current context comes
-/// from a small file ahead of the real kubeconfig, so that one is neither copied nor changed. It is
-/// set again after the shell's own startup files, which may set KUBECONFIG themselves.
-const SHELL: str = r#"umask 077
-d=$(mktemp -d) || exit 1
-trap 'rm -rf "$d"' EXIT
-printf 'apiVersion: v1\nkind: Config\ncurrent-context: "%s"\n' "$1" > "$d/config"
-BL_KUBE="$d/config:${2:-${KUBECONFIG:-$HOME/.kube/config}}"
-export BL_KUBE KUBECONFIG="$BL_KUBE"
-sh=${SHELL:-/bin/zsh}
-case "$sh" in
-*/zsh)
-  for f in .zshenv .zprofile .zshrc; do printf '[ -f "$HOME/%s" ] && . "$HOME/%s"\n' $f $f > "$d/$f"; done
-  printf 'export KUBECONFIG="$BL_KUBE" HISTFILE="$HOME/.zsh_history"\n' >> "$d/.zshrc"
-  ZDOTDIR="$d" "$sh" -il ;;
-*/bash)
-  printf '[ -f ~/.bash_profile ] && . ~/.bash_profile || { [ -f ~/.bashrc ] && . ~/.bashrc; }\nexport KUBECONFIG="$BL_KUBE"\n' > "$d/rc"
-  "$sh" --rcfile "$d/rc" -i ;;
-*) "$sh" -i ;;
-esac"#
-
+/// The user's own shell, with `kubectl` pointed at this cluster. The main loop prepares it: see
+/// `own_shell`.
 fn App.open_shell(mut s: App) {
     if std.os.windows() { s.open_term("Terminal", win_shell(s.at.name, s.at.file)); return }
-    let name = s.at.name.replace("\\", "\\\\").replace("\"", "\\\"")
-    s.open_term("Terminal", ["/bin/sh", "-c", SHELL, "bloodlens", name, s.at.file.clone()])
+    s.open_term("Terminal", [OWN_SHELL, s.at.name.clone(), s.at.file.clone()])
 }
 
 /// Shows an object, or the output of a dry run, in an editor. `fetch` gets its text.
