@@ -63,7 +63,7 @@ macOS may block the app again after an update. If it does, do steps 1 to 3 again
 
 ### Install on Windows (beta)
 
-1. Open the [releases page](https://github.com/laksamanakeris/bloodlens/releases). Download `Bloodlens-windows-x64.zip` from the newest beta.
+1. Download `Bloodlens-windows-x64.zip` from the [latest release](https://github.com/laksamanakeris/bloodlens/releases/latest).
 2. To check the file, run `Get-FileHash Bloodlens-windows-x64.zip` in PowerShell. Compare the result with the SHA-256 on the release page.
 3. Right-click the zip, and click **Extract All**. Keep `bloodlens.exe` and `vcruntime140.dll` in the same folder.
 4. Install `kubectl` if it is not there: `winget install Kubernetes.kubectl`.

@@ -1,7 +1,7 @@
 /// Bloodlens: a native Kubernetes desktop client.
 Package {
     name: "bloodlens"
-    version: "0.2.0-beta.1"
+    version: "0.2.0"
     entry: "bloodlens.main"
     toolchain: "0.0.30"
     // The engine reads sockets through libc; no C code of its own. It wakes the window from its thread.
