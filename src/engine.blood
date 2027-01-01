@@ -247,7 +247,10 @@ pub fn hold(args: [str]) -> u8 needs { std.sys.Process, std.sys.Signals, std.os.
     defer { std.sys.Signals.close(move calm) catch { std.sys.IoError { .. } => () } }
     let dir = args[0].clone()
     // This fails if the folder exists, so nobody can prepare one for us.
-    if !dir.is_empty() { try { std.os.mkdir(dir, 448u32)? } catch { std.os.Errno { .. } => return 1 } }
+    if !dir.is_empty() { try { std.os.mkdir(dir, 448u32)? } catch { std.os.Errno { code } => {
+        std.os.write_raw_all(2i32, "error: couldn't make the folder $dir (system error $code)\n") catch { std.os.Errno { .. } => () }
+        return 1
+    } } }
     defer { if !dir.is_empty() { std.os.remove_all(dir) catch { std.os.Errno { .. } => () } } }
     let cmd = std.sys.command("/usr/bin/env")
     for i in 1..args.len() { cmd.args.push(args[i].clone()) }
@@ -261,6 +264,14 @@ pub fn hold(args: [str]) -> u8 needs { std.sys.Process, std.sys.Signals, std.os.
     child.abort()
     let _ = std.os.into_raw(move in_)
     0
+}
+
+/// Why `held_kubectl` didn't start. On macOS that is about the app's own file, since `env` looks for
+/// kubectl.
+priv fn why_not(kind: std.sys.IoKind) -> str {
+    if !(kind is .NotFound) { "couldn't start kubectl: ${kind.message()}" }
+    else if std.os.windows() { missing_tool("kubectl") }
+    else { "Bloodlens was moved or removed while it ran. Quit it, then open it again." }
 }
 
 /// `kubectl` under `hold`. On Windows the child is in a job that the system ends with the app, so
@@ -422,7 +433,7 @@ fn tool_cmd(path: str, name: str, args: [str]) -> std.sys.Command {
 priv fn ps_cmd(line: [str]) -> std.sys.Command { tool_cmd("", line[0], line[1..line.len()]) }
 
 priv fn start_job(mut jobs: Vec<std.sys.Thread<()>>, id: u64, file: str, move cmd: std.sys.Command, input: str, shape: Shape, tools: Tools, out: Out)
-    needs { std.sys.Threads, std.sys.Process, std.os.Libc, WakeSys }
+    needs { std.sys.Threads, std.sys.Process, std.sys.Clock, std.os.Libc, WakeSys }
 {
     match std.sys.Thread.spawn(JobArg { id, file: file.clone(), shape, cmd: move cmd, input: input.clone(), tools: tools.clone(), out: out.share() }, { move a => run_job(move a) }) {
         .Ok(t) => jobs.push_linear(move t)
@@ -435,7 +446,7 @@ priv fn start_job(mut jobs: Vec<std.sys.Thread<()>>, id: u64, file: str, move cm
     }
 }
 
-priv fn run_job(move a: JobArg) needs { std.sys.Process, std.os.Libc, WakeSys } {
+priv fn run_job(move a: JobArg) needs { std.sys.Process, std.sys.Clock, std.os.Libc, WakeSys } {
     let JobArg { id, file, shape, cmd, input, tools, out } = move a
     let name = if std.os.windows() { cmd.program.clone() } else { cmd.args[1].clone() }
     if shape is .Clouds {
@@ -500,7 +511,7 @@ priv fn connect(mut st: Core, at: Target, out: Out) needs { std.sys.Random, std.
         let child = std.sys.spawn_io(cmd, opts)?
         st.kinds = builtin_kinds()
         st.proxy.push_linear(Proxy { child: move child, at: at.clone(), door: move door, started: std.sys.Clock.now() })
-    } catch { std.sys.IoError { kind, .. } => out.send(.ConnectFailed { at: at.clone(), why: if kind is .NotFound { missing_tool("kubectl") } else { "couldn't start kubectl: ${kind.message()}" } }) }
+    } catch { std.sys.IoError { kind, .. } => out.send(.ConnectFailed { at: at.clone(), why: why_not(kind) }) }
 }
 
 /// Drains the proxy's error output, and notices when its socket starts to answer.
@@ -522,8 +533,8 @@ priv fn tend_proxy(mut st: Core, mut poller: std.sys.Poller, out: Out)
         } else { became_ready = try { std.sys.Net.close_quiet(std.os.unix_connect(p.door.sock)?); true } catch { std.os.Errno { .. } => false } }
         if became_ready { p.ready = true } else {
             let text = p.errors.to_str() ?? ""
-            if text.contains("rror") || text.contains("not found") || waited > 15_000_000_000 {
-                failed = if text.is_empty() { "kubectl proxy didn't start" } else { text.trim().clone() }
+            if text.contains("rror") || text.contains("not found") || text.contains("No such file") || waited > 15_000_000_000 {
+                failed = if text.is_empty() { "kubectl proxy didn't start" } else { install_hint("kubectl", text.trim()) }
             }
         }
     }
@@ -575,12 +586,13 @@ priv fn tend_tunnels(mut st: Core, out: Out) needs { std.sys.Process, std.sys.Cl
         if at is .None {
             if st.tunnels[i].due > now || st.proxy.len() == 0 { continue }
             let t = st.tunnels[i].clone()
-            let cmd = held_kubectl(st, "") catch { std.sys.IoError { .. } => continue }
+            let cmd = std.sys.command("")
+            try { cmd = held_kubectl(st, "")? } catch { std.sys.IoError { .. } => () }
             for a in st.proxy[0].at.args() { cmd.args.push(a.clone()) }
             for a in ["--namespace=${t.ns}", "port-forward", "--address=127.0.0.1", t.res.clone(), "${if t.local == 0 { "" } else { "${t.local}" }}:${t.port}"] { cmd.args.push(a.clone()) }
             st.tunnels[i].said.clear(); st.tunnels[i].errors.clear()
             try { st.children.push_linear(Child { id, io: std.sys.spawn_io(cmd, std.sys.SpawnOptions { own_group: true, ..std.sys.SpawnOptions.piped() })? }) }
-                catch { std.sys.IoError { kind, .. } => { st.tunnels[i].due = now + 5_000_000_000; out.send(.Forwarded { id, local: 0, why: "couldn't start kubectl: ${kind.message()}" }) } }
+                catch { std.sys.IoError { kind, .. } => { st.tunnels[i].due = now + 5_000_000_000; out.send(.Forwarded { id, local: 0, why: why_not(kind) }) } }
             continue
         }
         let c = at ?? 0
