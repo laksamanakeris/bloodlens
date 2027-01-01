@@ -55,6 +55,15 @@ pub fn new_pane(cell_w: f32, cell_h: f32, w: f32, h: f32) -> ui.terminal.PaneSta
     p
 }
 
+pub fn term_key(key: ui.KeyIn) -> Option<vt.Key> {
+    .Some(match key {
+        .Tab => .Tab, .Enter => .Enter, .Escape => .Escape, .Backspace => .Backspace, .Space => .Char(32)
+        .Insert => .Insert, .Delete => .Delete, .Home => .Home, .End => .End, .PageUp => .PageUp, .PageDown => .PageDown
+        .Left => .Left, .Right => .Right, .Up => .Up, .Down => .Down, .F { n } => .F(n), .Char { ch } => .Char(ch)
+        _ => return .None
+    })
+}
+
 /// Turns a window event into terminal input. None leaves the event to the app, as for Cmd+K.
 /// Blood reports Ctrl on Windows as `cmd`. There the program gets Ctrl, as in Ctrl+C, and the app
 /// gets Ctrl+Shift, as in Windows Terminal.
@@ -67,13 +76,14 @@ pub fn term_input(e: ui.InputEvent, pane: ui.terminal.PaneState, win: bool) -> O
             if to_app {
                 return match key { .Char { ch } => if ch == 'c' && pane.selection is .Some(_) { .Some(.Copy) } else { .None }, _ => .None }
             }
-            let k: vt.Key = match key {
-                .Tab => .Tab, .Enter => .Enter, .Escape => .Escape, .Backspace => .Backspace, .Space => .Char(32)
-                .Insert => .Insert, .Delete => .Delete, .Home => .Home, .End => .End, .PageUp => .PageUp, .PageDown => .PageDown
-                .Left => .Left, .Right => .Right, .Up => .Up, .Down => .Down, .F { n } => .F(n), .Char { ch } => .Char(ch)
-                _ => return .None
-            }
+            let .Some(k) = term_key(key) else { return .None }
             .Some(.Key(vt.KeyEvent { key: k, mods, action: if repeat { .Repeat } else { .Press } }))
+        }
+        // Windows' console takes two presses without a release for one held key, and `aa` became `aaa`.
+        .KeyUp { key } => {
+            if !win { return .None }
+            let .Some(k) = term_key(key) else { return .None }
+            .Some(.Key(vt.KeyEvent { key: k, mods, action: .Release }))
         }
         .Text { text } => .Some(.Commit { text: text.clone(), composed: false })
         .Focus => .Some(.Focus(true))

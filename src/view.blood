@@ -556,13 +556,15 @@ fn topbar(s: App, mut v: ui.View<Msg>, w: f32) {
     let ns = if s.ns.is_empty() { "All namespaces" } else { cut(mut v, s.ns, 160.0, mid) }
     let marks = if s.marks.len() == 0 { "" } else { "${s.marks.len()} marked" }
     // The edges, two tools, the icon and the gaps. The filter gets what the rest leaves.
-    let left = w - 156.0 - buttons_w() - v.measure_text(n, font(12.5, ui.FACE_TABULAR_MONO))
+    // The details panel is under the window's buttons when it is open.
+    let over = if s.open { 0.0 } else { buttons_w() }
+    let left = w - 156.0 - over - v.measure_text(n, font(12.5, ui.FACE_TABULAR_MONO))
     if s.over || s.kinds[s.kind].namespaced { left -= v.measure_text(ns, mid) + 48.0 }
     if s.has_findings() { left -= 36.0 }
     if !marks.is_empty() { left -= v.measure_text(marks, mid) + 48.0 }
     title = cut(mut v, title, std.num.max(left, 60.0), font(15.0, ui.FACE_SEMIBOLD))
     left -= v.measure_text(title, font(15.0, ui.FACE_SEMIBOLD))
-    v.row("top", ui.Box { h: .Fixed(TOP_H - 1.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 16.0, right: 16.0 + buttons_w() } }) { mut v =>
+    v.row("top", ui.Box { h: .Fixed(TOP_H - 1.0), gap: 8.0, align: .Center, pad: ui.Insets { left: 16.0, right: 16.0 + over } }) { mut v =>
         icon(mut v, "i", if s.over { "chart.pie" } else { s.kinds[s.kind].icon() }, 14.0, accent())
         v.text("t", title, text_style(mut v, ink(), 15.0, ui.FACE_SEMIBOLD))
         v.describe_heading()
@@ -829,8 +831,11 @@ fn gauge(s: App, mut v: ui.View<Msg>, i: u64, w: f32) {
 
 // Drawer -------------------------------------------------------------------------------------------
 
-/// How many deeds have a button of their own. Windows' buttons take the room of two.
-fn drawer_deeds() -> u64 { if std.os.windows() { 2 } else { 4 } }
+/// How many deeds have a button of their own in a details panel `w` wide. The name keeps 100 points.
+fn drawer_deeds(w: f32, logs: bool) -> u64 {
+    let fit = ((w - 164.0 - buttons_w()) / 30.0).to_i64() - if logs { 3 } else { 2 }
+    std.num.max(std.num.min(fit, 4), 0).to_u64()
+}
 
 fn drawer(s: App, mut v: ui.View<Msg>, w: f32) {
     let .Some(i) = s.selected() else { return }
@@ -840,9 +845,9 @@ fn drawer(s: App, mut v: ui.View<Msg>, w: f32) {
             icon(mut v, "i", k.icon(), 16.0, accent())
             let all = deeds(k)
             // The first few as buttons, and the rest behind the last one.
-            let few = std.num.min(all.len(), drawer_deeds())
+            let few = std.num.min(all.len(), drawer_deeds(w, k.has_pods()))
             let tools: f32 = buttons_w() + 30.0 * (few + 2 + if k.has_pods() { 1u64 } else { 0u64 }).to_f32()
-            v.col("n", ui.Box { gap: 1.0, w: .Fixed(std.num.max(w - 64.0 - tools, 100.0)) }) { mut v =>
+            v.col("n", ui.Box { gap: 1.0, w: .Fixed(std.num.max(w - 64.0 - tools, 60.0)) }) { mut v =>
                 let name = cut(mut v, s.rows[i].name, w - 70.0 - tools, font(14.0, ui.FACE_SEMIBOLD))
                 v.text("a", name, text_style(mut v, ink(), 14.0, ui.FACE_SEMIBOLD))
                 v.text("b", if s.rows[i].ns.is_empty() { k.kind.clone() } else { "${k.kind} in ${s.rows[i].ns}" }, text_style(mut v, muted(), 11.5, ui.FACE_REGULAR))

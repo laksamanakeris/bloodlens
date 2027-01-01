@@ -32,3 +32,19 @@ test "on Windows a terminal's program gets Ctrl+C, and the app gets Ctrl+Shift" 
     let both = ui.InputEvent { mods: ui.Mods { cmd: true, shift: true }, ..plain }
     assert term_input(both, p, true) is .None
 }
+
+test "on Windows a letter typed twice reaches the console as two presses with a release between" {
+    let p = new_pane(7.0, 14.0, 400.0, 200.0)
+    let acts: Vec<ui.terminal.PaneAction> = []
+    // What the console asks for when it starts.
+    p.feed("\x1b[?9001h", 0, mut acts)
+    let sent = ""
+    for kind in [ui.InputKind.Text { text: "a" }, ui.InputKind.KeyUp { key: .Char { ch: 'a' } }, ui.InputKind.Text { text: "a" }] {
+        let e = ui.InputEvent { kind: kind.clone(), x: 0.0, y: 0.0, rect: ui.Rect { x: 0.0, y: 0.0, w: 400.0, h: 200.0 }, mods: ui.Mods {}, time_ns: 0 }
+        let .Some(i) = term_input(e, p, true) else { assert false; return }
+        acts.clear()
+        p.handle_input(i, 0, mut acts)
+        for a in acts { if a is .SendBytes(b) { sent.push(std.text.from_utf8_lossy(b.view_of())) } }
+    }
+    assert sent == "\x1b[65;30;97;1;0;1_\x1b[65;30;97;0;0;1_\x1b[65;30;97;1;0;1_"
+}
