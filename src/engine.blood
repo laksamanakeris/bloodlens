@@ -240,7 +240,11 @@ pub fn tools() -> Tools needs { std.sys.Env } {
 /// ends, so no kubectl outlives it, crash included. The folder may be empty, for none.
 pub const HOLD: str = "--hold"
 
-pub fn hold(args: [str]) -> u8 needs { std.sys.Process, std.os.Libc } {
+pub fn hold(args: [str]) -> u8 needs { std.sys.Process, std.sys.Signals, std.os.Libc } {
+    // `killall` ends this one together with the app, and then nobody would stop kubectl. Only the end
+    // of standard input counts.
+    let calm = try { std.sys.Signals.open([.Int, .Term, .Hup])? } catch { std.sys.IoError { .. } => return 1 }
+    defer { std.sys.Signals.close(move calm) catch { std.sys.IoError { .. } => () } }
     let dir = args[0].clone()
     // This fails if the folder exists, so nobody can prepare one for us.
     if !dir.is_empty() { try { std.os.mkdir(dir, 448u32)? } catch { std.os.Errno { .. } => return 1 } }
