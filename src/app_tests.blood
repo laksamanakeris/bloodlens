@@ -434,3 +434,32 @@ test "the version shown matches package.blood" {
         assert text.contains("version: \"$VERSION\"")
     }
 }
+
+test "holding an arrow key fetches the details only of the row it stops on" {
+    let s = ready()
+    s.update(.Move(1)); s.update(.Move(1))
+    let was = s.out.len()
+    assert s.open && s.rest_at > s.mono
+    s.update(.Rest)
+    assert s.out.len() == was
+    s.mono = s.rest_at
+    s.update(.Rest)
+    assert s.out.len() > was && s.rest_at == 0
+}
+
+test "the table narrows to one state, counts every state, and Esc shows all again" {
+    let s = ready()
+    assert s.counts[Tone.Ok.index()] == 2 && s.counts[Tone.Busy.index()] == 1 && s.shown.len() == 3
+    s.update(.Group(.Some(.Busy)))
+    assert s.shown.len() == 1 && s.rows[s.shown[0]].name == "web-9" && s.counts[Tone.Ok.index()] == 2
+    s.update(.Back)
+    assert s.group is .None && s.shown.len() == 3
+}
+
+test "the strip goes to the kinds of each place" {
+    let s = ready()
+    s.update(.Space(.Helm))
+    assert s.space() is .Helm && s.kinds[s.kind].resource == "releases"
+    s.update(.Space(.Explore))
+    assert s.over && s.space() is .Explore
+}

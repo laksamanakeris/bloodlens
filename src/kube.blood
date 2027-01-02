@@ -211,6 +211,7 @@ pub struct Row {
     hay: str = ""
     /// When the UI last saw this row change, for the highlight.
     touched: u64 = 0
+    tone: Tone = .None
 }
 
 pub struct Page {

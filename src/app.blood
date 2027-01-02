@@ -10,8 +10,22 @@ pub const CHECK_W: f32 = 24.0
 pub const NS_COL: u64 = 1_000_000_000
 /// The strip of cluster badges, then the sidebar. Wide enough for the three window buttons and a
 /// margin past them, so the sidebar line clears them and the strip's controls share their axis.
-pub const RAIL_W: f32 = 90.0
-pub const SIDE_W: f32 = 216.0
+pub const RAIL_W: f32 = 76.0
+pub const SIDE_W: f32 = 226.0
+/// From this width on, the details stay at the right of the table. Below it they open over the page.
+pub const WIDE: f32 = 1180.0
+/// The usual width of the details at the right.
+pub const ASIDE_W: f32 = 320.0
+/// Height of the name at the top of those details, below the lock.
+pub const NAME_H: f32 = 56.0
+/// Height of the row that narrows the table to one state.
+pub const GROUPS_H: f32 = 38.0
+/// Height of the belt, and the room it keeps to what is around it.
+pub const BELT_H: f32 = 44.0
+pub const BELT_GAP: f32 = 12.0
+/// How long the selection rests before its details are fetched, so that holding an arrow key asks the
+/// cluster for nothing on its way.
+const REST_NS: u64 = 140_000_000
 pub const TEXT_PT: f32 = 11.5
 pub const TOP_H: f32 = 52.0
 pub const HEAD_H: f32 = 28.0
@@ -39,15 +53,28 @@ pub enum Phase { Picking, Connecting, Connected }
 pub enum Tab { Overview, Yaml, Values }
 
 @derive(Copy, Eq, Show)
-pub enum Pal { Closed, All, Namespaces, Contexts, Actions, Pins }
+pub enum Pal { Closed, All, Namespaces, Contexts, Actions, Pins, Create }
+
+/// What the strip at the far left goes to. Each has its own kinds in the sidebar.
+@derive(Copy, Eq, Show)
+pub enum Space { Explore, Security, Helm, GitOps }
+
+pub fn Section.space(s: Section) -> Space { match s { .Security => .Security, .Helm => .Helm, .GitOps => .GitOps, _ => .Explore } }
 
 pub enum Msg {
     Tick
     Sized(f32, f32)
     /// The pointer is over an edge that can be dragged, or over none when empty.
     Over(str)
-    /// Shows the name of a pinned cluster beside its badge, whose middle is at `y`. An empty name hides it.
-    PinName(str, f32)
+    /// Shows a hint over the window: its text, and where. An empty one hides it.
+    Hint(Hint)
+    /// The selection may have rested long enough to fetch its details.
+    Rest
+    Space(Space)
+    /// Lists only the rows in one state, or all.
+    Group(Option<Tone>)
+    /// Closes a port opened on this computer.
+    StopForward(u64)
     /// Starts dragging an edge, or ends it when empty.
     Grab(str)
     /// Sets sizes, each under its key in `App.sizes`.
@@ -116,6 +143,8 @@ pub enum Msg {
     TextWheel(f32)
     /// Opens the log of the selected object in the dock.
     Logs
+    /// The same, of the time before the last restart.
+    LogsBefore
     /// Opens the log of one container of the selected pod.
     LogOf(str)
     Dock(DockMsg)
@@ -161,6 +190,10 @@ pub enum Msg {
     About
     Quit
 }
+
+/// A hint at a point: above it and around its middle, or to the right of it.
+@derive(Eq)
+pub struct Hint { text: str = "", x: f32 = 0.0, y: f32 = 0.0, above: bool = false }
 
 /// A kubeconfig file and the clusters in it. The first one, with no path, is kubectl's own choice.
 pub struct Source { path: str = "", items: Vec<Context> = [], ready: bool = false, error: str = "" }
@@ -277,9 +310,7 @@ pub struct App {
     /// The edge under the pointer, and the one being dragged.
     edge: str = ""
     grab: str = ""
-    /// The pinned cluster whose name shows beside its badge, and the middle of that badge.
-    pin_name: str = ""
-    pin_y: f32 = 0.0
+    hint: Hint = Hint {}
     /// The list of clusters covers an open connection.
     home: bool = false
     find_cluster: str = ""
@@ -330,6 +361,11 @@ pub struct App {
     desc: bool = false
     y: f32 = 0.0
     sel: str = ""
+    /// Only rows in this state show. `counts` has how many are in each, per `TONES`.
+    group: Option<Tone> = .None
+    counts: [u64; 5] = [0, 0, 0, 0, 0]
+    /// When to fetch the details of the selected row, or 0.
+    rest_at: u64 = 0
     /// Uids of the rows that a change applies to. Empty means the selected one.
     marks: Vec<str> = []
 
@@ -459,8 +495,28 @@ pub fn App.selected_at(s: App) -> Option<u64> {
 
 pub fn App.current_kind(s: App) -> Kind { s.kinds[s.kind].clone() }
 
-pub const PICK_H: f32 = 46.0
-pub fn App.picker_h(s: App) -> f32 { std.num.max(s.h - TOP_H - HEAD_H - FOOT_H, 0.0) }
+pub const PICK_H: f32 = 42.0
+pub const LIST_PAD: f32 = 10.0
+pub const CARD_H: f32 = 128.0
+pub const CARD_GAP: f32 = 12.0
+pub const TITLE_H: f32 = 30.0
+pub fn App.picker_h(s: App) -> f32 { std.num.max(s.h - TOP_H - BAR_H, 0.0) }
+/// The pinned clusters that show as cards over the list: all that are still there, unless the list is
+/// narrowed.
+pub fn App.cards(s: App) -> Vec<Target> {
+    let out: Vec<Target> = []
+    if !s.find_cluster.trim().is_empty() || s.only is .Some(_) { return out }
+    for p in s.pins { for f in s.sources { if f.path == p.file && f.items.find_index({ c => c.name == p.name }) is .Some(_) { out.push(p.clone()) } } }
+    out
+}
+/// How many cards fit beside each other.
+pub fn App.cards_across(s: App) -> u64 { std.num.max(((std.num.max(s.w - s.left_w(), 300.0) - 44.0 + CARD_GAP) / (220.0 + CARD_GAP)).to_u64(), 1) }
+pub fn App.cards_h(s: App) -> f32 {
+    let n = s.cards().len()
+    if n == 0 { return 0.0 }
+    let across = s.cards_across()
+    2.0 * TITLE_H + ((n + across - 1) / across).to_f32() * (CARD_H + CARD_GAP)
+}
 
 pub fn App.at_home(s: App) -> bool { s.home || !(s.phase is .Connected) }
 
@@ -483,6 +539,18 @@ pub fn App.target(s: App, at: (u64, u64)) -> Target { Target { file: s.sources[a
 pub fn App.display(s: App, t: Target) -> str {
     for p in s.aliases { if p.0 == t { return p.1.clone() } }
     t.name.clone()
+}
+/// What the kubeconfig says about a cluster.
+pub fn App.cluster_of(s: App, t: Target) -> Context {
+    for f in s.sources { if f.path == t.file { for c in f.items { if c.name == t.name { return c.clone() } } } }
+    Context { name: t.name.clone(), cluster: "", server: "", ns: "" }
+}
+/// Where `pod/web-1` leads, as an event names its object.
+pub fn App.object(s: App, name: str, ns: str) -> Option<Ref> {
+    let f = name.split("/")
+    if f.len() != 2 { return .None }
+    let .Some(k) = s.kinds.find_index({ k => lower(k.kind) == lower(f[0]) && !k.is_own() }) else { return .None }
+    .Some(Ref { kind: s.kinds[k].kind.clone(), ns: if s.kinds[k].namespaced { ns.clone() } else { "" }, name: f[1].clone() })
 }
 /// The line a dialog shows for a cluster: the shown name, and the context when they differ.
 pub fn App.cluster_line(s: App, t: Target) -> str {
@@ -540,15 +608,33 @@ pub fn App.settings(s: App) -> Settings {
     for (k, names) in s.orders.entries() { out.orders.push((k.clone(), names.clone())) }
     out
 }
-pub fn App.list_h(s: App) -> f32 { std.num.max(s.h - s.dock_h() - TOP_H - HEAD_H - FOOT_H, 0.0) }
-pub fn App.text_h(s: App) -> f32 { std.num.max(s.h - TOP_H - TABS_H - BAR_H, 0.0) }
+pub fn App.list_h(s: App) -> f32 { std.num.max(s.h - s.dock_h() - TOP_H - s.groups_h() - HEAD_H - FOOT_H, 0.0) }
+pub fn App.text_h(s: App) -> f32 { std.num.max(s.drawer_h() - TOP_H - TABS_H - if s.wide() { NAME_H } else { 0.0 }, 0.0) }
+pub fn App.wide(s: App) -> bool { s.w >= WIDE }
+/// Whether the rows have states to choose from.
+pub fn App.has_groups(s: App) -> bool {
+    if s.over || s.kinds.len() == 0 || s.kinds[s.kind].group == "local" { return false }
+    s.kinds[s.kind].section is .Workloads || s.group is .Some(_) || s.counts[0] + s.counts[1] + s.counts[2] + s.counts[3] > 0
+}
+pub fn App.groups_h(s: App) -> f32 { if s.has_groups() { GROUPS_H } else { 0.0 } }
+/// Whether the belt with the actions for the chosen or marked rows shows.
+pub fn App.belt_on(s: App) -> bool { !s.over && (s.marks.len() > 0 || s.selected() is .Some(_)) && (s.wide() || !s.open) }
+pub fn App.space(s: App) -> Space { if s.over || s.kinds.len() == 0 { .Explore } else { s.kinds[s.kind].section.space() } }
 pub fn App.size(s: App, key: str, usual: f32) -> f32 { s.sizes.lookup_str(key) ?? usual }
 /// Width of the sidebar. The table and the details panel always keep room to be read.
-pub fn App.side_w(s: App) -> f32 { clamp(s.size("side", SIDE_W), 150.0, std.num.min(s.w - RAIL_W - 600.0, 480.0)) }
+pub fn App.side_w(s: App) -> f32 { clamp(s.size("side", SIDE_W), 150.0, std.num.min(s.w - RAIL_W - if s.wide() { 800.0 } else { 600.0 }, 480.0)) }
 /// Width of the strip and the sidebar.
 pub fn App.left_w(s: App) -> f32 { RAIL_W + s.side_w() }
+/// Width that the details keep at the right, 0 in a narrow window.
+pub fn App.aside_w(s: App) -> f32 { if s.wide() { clamp(s.size("details", ASIDE_W), 280.0, s.w - s.left_w() - 440.0) } else { 0.0 } }
+/// Width of the table, or of the overview.
+pub fn App.page_w(s: App) -> f32 { std.num.max(s.w - s.left_w() - s.aside_w(), 200.0) }
+/// Whether the details lie over the page. A text needs more room than they have at the right.
+pub fn App.drawer_over(s: App) -> bool { s.open && (!s.wide() || !(s.tab is .Overview)) }
+pub fn App.drawer_h(s: App) -> f32 { s.h - BAR_H - if s.wide() { s.dock_h() } else { 0.0 } }
 /// Width of the open details panel.
 pub fn App.drawer_w(s: App) -> f32 {
+    if s.wide() && !s.drawer_over() { return s.aside_w() }
     let room = s.w - s.left_w()
     clamp(s.size("panel", std.num.max(420.0, room * 0.48)), 380.0, room - 220.0)
 }
@@ -556,8 +642,11 @@ priv fn App.across(s: App) -> u64 { std.num.max(((s.drawer_w() - 33.0) / s.text_
 
 fn clamp(x: f32, lo: f32, hi: f32) -> f32 { std.num.max(lo, std.num.min(x, std.num.max(lo, hi))) }
 
+/// Room the belt takes from the bottom of the list.
+pub fn App.belt_h(s: App) -> f32 { if s.belt_on() { BELT_H + 2.0 * BELT_GAP } else { 0.0 } }
+
 fn App.clamp_y(mut s: App) {
-    s.y = clamp(s.y, 0.0, s.shown.len().to_f32() * ROW_H - s.list_h())
+    s.y = clamp(s.y, 0.0, s.shown.len().to_f32() * ROW_H + s.belt_h() - s.list_h())
 }
 
 pub fn App.text_max(s: App) -> f32 { std.num.max(s.text.rows.len().to_f32() * LINE_H + 8.0 - s.text_h(), 0.0) }
@@ -591,6 +680,7 @@ priv fn App.load(mut s: App) {
     s.desc = false
     s.y = 0.0
     s.sel = ""
+    s.group = .None; s.counts = [0, 0, 0, 0, 0]
     s.marks.clear()
     if s.over {
         // Nodes first: what the workloads run on, and how many are ready.
@@ -869,6 +959,7 @@ priv fn App.stop_forwards(mut s: App) {
 }
 
 priv fn App.put(mut s: App, move row: Row) {
+    row.tone = health(s.cols, row.cells)
     if s.by_uid.lookup_str(row.uid) is .Some(i) { s.rows[i] = move row }
     else { s.by_uid.insert(row.uid.clone(), s.rows.len()); s.rows.push(move row) }
 }
@@ -886,10 +977,14 @@ priv fn App.arrange(mut s: App) {
     let words: Vec<str> = []
     for w in lower(s.filter).split(" ") { if !w.is_empty() { words.push(w.clone()) } }
     s.shown.clear()
+    s.counts = [0, 0, 0, 0, 0]
     for i in 0..s.rows.len() {
         let ok = true
         for w in words { if !s.rows[i].hay.contains(w) { ok = false; break } }
-        if ok { s.shown.push(i) }
+        if !ok { continue }
+        s.counts[s.rows[i].tone.index()] += 1
+        if s.group is .Some(t) { if s.rows[i].tone != t { continue } }
+        s.shown.push(i)
     }
     let rows = s.rows.view_of()
     let desc = s.desc
@@ -929,7 +1024,8 @@ priv fn App.keep_selected_visible(mut s: App) {
     let .Some(at) = s.selected_at() else { return }
     let top = at.to_f32() * ROW_H
     if top < s.y { s.y = top }
-    if top + ROW_H > s.y + s.list_h() { s.y = top + ROW_H - s.list_h() }
+    let room = s.list_h() - s.belt_h()
+    if top + ROW_H > s.y + room { s.y = top + ROW_H - room }
     s.clamp_y()
 }
 
@@ -952,15 +1048,25 @@ priv fn App.stop_text(mut s: App) {
 
 fn App.close_drawer(mut s: App) {
     s.stop_text()
+    s.rest_at = 0
     s.open = false
     s.reveal = false
     // Decoded documents may hold a Secret, so they don't outlive the drawer.
     s.raw = ""
 }
 
+/// Closes a text over the page. A wide window then shows the overview of the row again.
+priv fn App.to_overview(mut s: App) {
+    s.close_drawer()
+    s.open = true
+    s.tab = .Overview
+    s.load_tab()
+}
+
 /// Fetches what the open tab shows.
 priv fn App.load_tab(mut s: App) {
     s.stop_text()
+    s.rest_at = 0
     let .Some(i) = s.selected() else { s.open = false; return }
     let k = s.current_kind()
     let ns = s.rows[i].ns.clone()
@@ -1264,6 +1370,8 @@ priv fn App.find(mut s: App) {
         } }
         all.push(Hit { label: "Show all clusters", hint: "⌘[", act: .Home })
         all.push(Hit { label: "Disconnect", hint: s.display(s.at.clone()), act: .Leave })
+    } else if s.pal is .Create {
+        for i in 0..CREATE.len() { all.push(Hit { label: Deed.Create(i).label(), hint: "New", act: .Ask(.Create(i)) }) }
     } else {
         if s.pal is .All || s.pal is .Actions {
             if s.selected() is .Some(r) {
@@ -1368,20 +1476,34 @@ priv fn App.run(mut s: App, verb: [str], tail: [str], done: str) {
 }
 
 pub fn App.update(mut s: App, move msg: Msg) {
+    // What a hint was for may be gone.
+    if !s.hint.text.is_empty() && !(msg is .Hint(_) | .Tick | .Rest) { s.hint = Hint {} }
     match move msg {
         .Tick => {
             if s.toast_until != 0 && s.mono > s.toast_until { s.toast_until = 0 }
             if !s.prom.is_empty() && s.charts.len() > 0 && s.mono > s.charts_at + 60_000_000_000 { s.ask_charts() }
         }
         .Sized(w, h) => {
+            let was = s.wide()
             s.w = w; s.h = h; s.clamp_y()
+            // The details would cover the table, or there is room for them again.
+            if was && !s.wide() && s.open { s.close_drawer() }
+            if !was && s.wide() && !s.open && s.selected() is .Some(_) && s.kinds[s.kind].group != "local" { s.rest() }
             if s.across() != s.text.across { s.text.across = s.across(); s.text.rewrap() }
             s.text.y = if s.text.follow { s.text_max() } else { std.num.min(s.text.y, s.text_max()) }
             s.dock_fit()
         }
 
         .Over(e) => s.edge = move e
-        .PinName(name, y) => { s.pin_name = move name; s.pin_y = y }
+        .Hint(h) => s.hint = move h
+        .Rest => if s.rest_at != 0 && s.mono >= s.rest_at { s.load_tab() }
+        .Space(to) => s.go_to(to)
+        .Group(t) => { s.group = t; s.y = 0.0; s.arrange() }
+        .StopForward(id) => {
+            s.out.push(.Unforward { id })
+            s.forwards.retain({ f => f.id != id })
+            s.list_forwards()
+        }
         .Grab(e) => { if e.is_empty() && !s.grab.is_empty() { s.save = true }; s.grab = move e }
         .Resize(all) => { for z in all { let _ = s.sizes.insert(z.0.clone(), z.1) }; s.update(.Sized(s.w, s.h)) }
         .Unsize(key) => {
@@ -1511,7 +1633,7 @@ pub fn App.update(mut s: App, move msg: Msg) {
             let at = if s.selected_at() is .Some(i) { step(i, d, s.shown.len()) } else { 0 }
             s.sel = s.rows[s.shown[at]].uid.clone()
             s.keep_selected_visible()
-            if s.open { s.reopen() }
+            if s.open || s.wide() { s.rest() }
         }
         .Row(r) => if r < s.rows.len() {
             s.focus = .Clear
@@ -1521,7 +1643,7 @@ pub fn App.update(mut s: App, move msg: Msg) {
             s.reopen()
         }
         .Menu(r) => if r < s.rows.len() {
-            if s.rows[r].uid != s.sel { s.close_drawer(); s.sel = s.rows[r].uid.clone() }
+            if s.rows[r].uid != s.sel { s.close_drawer(); s.sel = s.rows[r].uid.clone(); if s.wide() { s.rest() } }
             s.update(.OpenPal(.Actions))
         }
         .Mark(r) => if r < s.rows.len() {
@@ -1543,22 +1665,28 @@ pub fn App.update(mut s: App, move msg: Msg) {
             if !(s.ask is .None) { s.ask = .None; s.want_chart = "" }
             else if s.menu is .Some(_) { s.menu = .None }
             else if !(s.pal is .Closed) { s.pal = .Closed; s.focus = .Clear }
-            else if s.open { s.close_drawer() }
+            else if s.open && !s.wide() { s.close_drawer() }
+            else if s.drawer_over() { s.to_overview() }
             else if s.marks.len() > 0 && !s.at_home() { s.marks.clear() }
             else if s.phase is .Connecting { s.update(.Leave) }
             else if s.at_home() {
                 s.focus = .Clear
                 if !s.find_cluster.is_empty() { s.update(.FindCluster("")) } else { s.home = false }
             }
+            else if s.group is .Some(_) { s.update(.Group(.None)) }
             else if !s.filter.is_empty() { s.filter = ""; s.focus = .Clear; s.arrange() }
             else { s.focus = .Clear }
         }
-        .Shut => { s.close_drawer(); s.focus = .Clear }
+        .Shut => { if s.wide() { s.to_overview() } else { s.close_drawer() }; s.focus = .Clear }
         .Show(t) => { if !s.open { s.update(.Open) }; if s.open { s.tab = t; s.load_tab() } }
         .TextWheel(dy) => s.text.y = clamp(s.text.y + dy, 0.0, s.text_max())
         .Logs => if s.selected() is .Some(i) {
             let k = s.current_kind()
             if k.has_pods() { let (ns, name) = (s.rows[i].ns.clone(), s.rows[i].name.clone()); s.open_logs(k, ns, name, "") }
+        }
+        .LogsBefore => {
+            s.update(.Logs)
+            if s.dock < s.docks.len() { if s.docks[s.dock].kind is .Log && !s.docks[s.dock].previous { s.update(.Dock(.Previous)) } }
         }
         .LogOf(c) => if s.selected() is .Some(i) { let k = s.current_kind(); let (ns, name) = (s.rows[i].ns.clone(), s.rows[i].name.clone()); s.open_logs(k, ns, name, c) }
         .Dock(m) => s.dock_do(move m)
@@ -1770,6 +1898,26 @@ priv fn App.perform(mut s: App, d: Deed) {
 }
 
 pub fn App.marked(s: App, uid: str) -> bool { s.marks.find_index({ m => m == uid }) is .Some(_) }
+
+/// Shows the selected row at once from what the table has, and fetches the rest once it stays.
+priv fn App.rest(mut s: App) {
+    if s.kinds[s.kind].group == "local" { return }
+    let tab = if s.open { s.tab } else { Tab.Overview }
+    s.close_drawer()
+    s.open = true
+    s.tab = tab
+    s.rest_at = s.mono + REST_NS
+}
+
+priv fn App.go_to(mut s: App, to: Space) {
+    if !(s.phase is .Connected) { s.say("Connect to a cluster first", false); return }
+    s.home = false
+    if to is .Explore { s.update(.Overview); return }
+    if to is .Security && s.kinds.find_index({ k => k.section is .Security }) is .None { s.open_security(); return }
+    let best = if to is .Security { "vulnerabilityreports" } else if to is .Helm { "releases" } else { "applications" }
+    let i = s.kinds.find_index({ k => k.section.space() == to && k.resource == best }) ?? s.kinds.find_index({ k => k.section.space() == to }) ?? s.kinds.len()
+    if i < s.kinds.len() { s.update(.Kind(i)) } else { s.say("This cluster has no Argo CD and no Flux", false) }
+}
 
 priv fn App.reopen(mut s: App) {
     let tab = if s.open { s.tab } else { Tab.Overview }

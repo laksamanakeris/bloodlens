@@ -30,15 +30,15 @@ test "a mouse can pin, open and leave a cluster" {
     let s = App {}
     s.apply(.Contexts { file: "", found: found(["a", "b"]) })
     let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
-    let page = ui.key("root").child("home")
+    let page = home_id(ui.key("root"))
     // The pin is inside the row, and must not open the cluster as well.
-    click(mut w, mut s, page.child("mid").child("list").index(0).child("pin"))
+    click(mut w, mut s, page.child("list").index(0).child("pin"))
     assert s.pinned(at("a")) && s.phase is .Picking
-    click(mut w, mut s, page.child("mid").child("list").index(1))
+    click(mut w, mut s, page.child("list").index(1))
     assert s.phase is .Connecting && s.at == at("b")
     s.apply(.Connected { at: at("b"), ms: 1 })
     assert !s.at_home()
-    click(mut w, mut s, main_id(ui.key("root")).child("side").child("up").child("back"))
+    click(mut w, mut s, side_id(ui.key("root")).child("rail").child("home"))
     assert s.at_home() && s.phase is .Connected
 }
 
@@ -54,10 +54,11 @@ test "a wheel over the table scrolls it the way the Mac says" {
     assert s.y > 0.0
 }
 
-test "every hint of the details panel stays inside the window" {
+test "every hint of the details panel stays inside a narrow window" {
     let s = ready()
+    s.update(.Sized(1100.0, 800.0))
     s.update(.Row(0))
-    let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
+    let w = ui.Scene.open<Msg>(4096, 1100.0, 800.0)
     // Let the panel finish sliding in.
     for i in 1..60 { show(mut w, mut s); w.input_with(mut s, ui.Input.Tick { now_ns: i * 16_000_000 }, draw, on_msg) }
     show(mut w, mut s)
@@ -65,7 +66,7 @@ test "every hint of the details panel stays inside the window" {
     for tool in [bar.child("lo"), bar.index(0).child("b"), bar.index(drawer_deeds(s.drawer_w(), true) - 1).child("b"), bar.child("mo"), bar.child("x")] {
         let .Some(i) = w.slab.shown.find(tool.child("tip").child("b")) else { assert false; return }
         let r = w.slab.shown.presented[i]
-        assert r.x > s.left_w() && r.x + r.w <= 1280.0
+        assert r.x > s.left_w() && r.x + r.w <= 1100.0
     }
 }
 
@@ -131,21 +132,21 @@ test "a mouse can drag every edge, and a double click gives the usual size back"
     let s = ready()
     let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
     pull(mut w, mut s, "side", 64.0, 0.0)
-    assert s.side_w() == 280.0
-    // Never so wide that the table has no room.
+    assert s.side_w() == SIDE_W + 64.0
+    // Never so wide that the table has no room between it and the details.
     pull(mut w, mut s, "side", 900.0, 0.0)
-    assert s.side_w() == 480.0
+    assert s.side_w() == 1280.0 - RAIL_W - 800.0
     s.update(.Unsize("side"))
     assert s.side_w() == SIDE_W
 
-    let was = s.widths(1280.0 - s.left_w()).1
+    let was = s.widths(s.page_w()).1
     pull(mut w, mut s, s.col_key(0), 50.0, 0.0)
-    let now = s.widths(1280.0 - s.left_w()).1
+    let now = s.widths(s.page_w()).1
     assert std.f32.abs(now[0] - was[0] - 50.0) < 0.1 && now[1] == was[1]
 
     s.update(.Row(0))
     let wide = s.drawer_w()
-    pull(mut w, mut s, "panel", -40.0, 0.0)
+    pull(mut w, mut s, "details", -40.0, 0.0)
     assert std.f32.abs(s.drawer_w() - wide - 40.0) < 0.1
     s.unlocked = true
     let _ = s.open_editor("Edit db", .Replace)
@@ -191,7 +192,8 @@ test "the status bar keeps its place at the bottom, whatever opens above it" {
 
 test "the details panel lies over the page and its tabs, and nothing under it moves or is hit" {
     let s = ready()
-    let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
+    s.update(.Sized(1100.0, 800.0))
+    let w = ui.Scene.open<Msg>(4096, 1100.0, 800.0)
     s.unlocked = true
     let _ = s.open_editor("Edit db", .Replace)
     show(mut w, mut s)
@@ -206,11 +208,11 @@ test "the details panel lies over the page and its tabs, and nothing under it mo
     let .Some(d) = w.slab.shown.find(dock) else { assert false; return }
     let .Some(l) = w.slab.shown.find(ui.key("root").child("whole").child("foot").child("lock")) else { assert false; return }
     let (panel, under, lock) = (w.slab.shown.presented[p], w.slab.shown.presented[d], w.slab.shown.presented[l])
-    assert panel.y == 0.0 && panel.h == 800.0 - BAR_H && std.f32.abs(panel.x + panel.w - 1280.0) < 1.0
+    assert panel.y == 0.0 && panel.h == 800.0 - BAR_H && std.f32.abs(panel.x + panel.w - 1100.0) < 1.0
     assert under.x == was.x && under.w == was.w
     assert lock.y >= panel.y + panel.h
     // The second row of the table is under this point.
-    let (x, y) = (1270.0f32, TOP_H + HEAD_H + ROW_H * 1.5)
+    let (x, y) = (1090.0f32, TOP_H + GROUPS_H + HEAD_H + ROW_H * 1.5)
     let sel = s.sel.clone()
     w.input_with(mut s, ui.Input.Move { x, y }, draw, on_msg)
     w.input_with(mut s, ui.Input.Down { x, y }, draw, on_msg)
@@ -221,19 +223,44 @@ test "the details panel lies over the page and its tabs, and nothing under it mo
     assert !s.open
 }
 
+test "a wide window keeps the details beside the list, and its tabs reach below both" {
+    let s = ready()
+    let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
+    s.unlocked = true
+    let _ = s.open_editor("Edit db", .Replace)
+    s.update(.Row(0))
+    show(mut w, mut s)
+    let right = main_id(ui.key("root")).child("right")
+    let .Some(p) = w.slab.shown.find(right.child("over").child("drawer")) else { assert false; return }
+    let .Some(d) = w.slab.shown.find(right.child("page").child("dock")) else { assert false; return }
+    let .Some(l) = w.slab.shown.find(right.child("page").child("rows")) else { assert false; return }
+    let .Some(b) = w.slab.shown.find(right.child("belt").child("b")) else { assert false; return }
+    let (panel, dock, list, belt) = (w.slab.shown.presented[p], w.slab.shown.presented[d], w.slab.shown.presented[l], w.slab.shown.presented[b])
+    assert list.x + list.w <= panel.x + 0.5 && std.f32.abs(panel.x + panel.w - 1280.0) < 1.0
+    assert std.f32.abs(dock.y - panel.y - panel.h) < 1.0 && std.f32.abs(dock.x + dock.w - 1280.0) < 1.0
+    assert belt.x >= list.x && belt.x + belt.w <= list.x + list.w && belt.y + belt.h <= dock.y
+    // They stay, and so does the choice, when a tab opens or the keyboard moves on.
+    let _ = s.open_editor("Edit web", .Replace)
+    assert s.open && s.aside_w() > 0.0
+    s.update(.Sized(1000.0, 800.0))
+    assert !s.open && s.aside_w() == 0.0 && !s.sel.is_empty()
+}
+
 test "the theme button sits centered under the window buttons, clear of the sidebar" {
     let s = ready()
     let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
     show(mut w, mut s)
-    let rail = main_id(ui.key("root")).child("rail")
+    let rail = side_id(ui.key("root")).child("rail")
     let look = rail.child("look").child("theme")
     let .Some(ri) = w.slab.shown.find(rail) else { assert false; return }
     let .Some(ti) = w.slab.shown.find(look) else { assert false; return }
     let (r, t) = (w.slab.shown.presented[ri], w.slab.shown.presented[ti])
     assert std.f32.abs((t.x + t.w / 2.0) - (r.x + r.w / 2.0)) < 1.0
     // Its hint opens to the right, inside the window, instead of off the left edge.
-    let tip = look.child("tip").child("b")
-    let .Some(li) = w.slab.shown.find(tip) else { assert false; return }
+    let (x, y) = middle(w, look)
+    w.input_with(mut s, ui.Input.Move { x, y }, draw, on_msg)
+    show(mut w, mut s)
+    let .Some(li) = w.slab.shown.find(ui.key("root").child("hint").child("r").child("b")) else { assert false; return }
     let l = w.slab.shown.presented[li]
     assert l.x >= t.x + t.w && l.x + l.w <= 1280.0
 }
@@ -243,17 +270,17 @@ test "a pinned badge shows the name of its cluster beside it" {
     s.pins = [at("a"), at("b")]
     let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
     show(mut w, mut s)
-    let pin = main_id(ui.key("root")).child("rail").child("pins").index(1)
+    let pin = side_id(ui.key("root")).child("rail").child("pins").index(1)
     let (x, y) = middle(w, pin)
     w.input_with(mut s, ui.Input.Move { x, y }, draw, on_msg)
     show(mut w, mut s)
-    assert s.pin_name == s.display(at("b"))
-    let .Some(i) = w.slab.shown.find(ui.key("root").child("pin_name").child("r").child("b")) else { assert false; return }
+    assert s.hint.text == s.display(at("b"))
+    let .Some(i) = w.slab.shown.find(ui.key("root").child("hint").child("r").child("b")) else { assert false; return }
     let r = w.slab.shown.presented[i]
-    assert r.x >= RAIL_W && std.f32.abs(r.y + r.h / 2.0 - y) < 1.5
+    assert r.x >= x + 18.0 && std.f32.abs(r.y + r.h / 2.0 - y) < 1.5
     w.input_with(mut s, ui.Input.Move { x: 700.0, y: 400.0 }, draw, on_msg)
     show(mut w, mut s)
-    assert w.slab.shown.find(ui.key("root").child("pin_name")) is .None
+    assert w.slab.shown.find(ui.key("root").child("hint")) is .None
 }
 
 test "the details overview scrolls with the wheel" {
@@ -311,7 +338,7 @@ test "focusing the filter tells the app, so its placeholder can go" {
     let id = filter_id(ui.key("root"))
     w.input_with(mut s, ui.Input.Focus { id }, draw, on_msg)
     assert s.filter_focused
-    let back = main_id(ui.key("root")).child("side").child("up").child("back")
+    let back = side_id(ui.key("root")).child("rail").child("home")
     w.input_with(mut s, ui.Input.Focus { id: back }, draw, on_msg)
     assert !s.filter_focused
 }
@@ -335,7 +362,7 @@ test "right-clicking a kind opens the action menu at the pointer" {
     let s = ready()
     let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
     show(mut w, mut s)
-    let nav = main_id(ui.key("root")).child("side").child("kinds").child("kind").index(0).child("nav")
+    let nav = side_id(ui.key("root")).child("side").child("kinds").child("kind").index(0).child("nav")
     let (x, y) = middle(w, nav)
     assert x > 0.0 && y > 0.0
     let ev = ui.engine.HostEvent { kind: ui.engine.EV_DOWN, mods: 1u32 << ui.engine.BUTTON_SHIFT, a: (x * 16.0).to_i32(), b: (y * 16.0).to_i32(), t_ns: 1u64 }
@@ -355,13 +382,14 @@ test "the sidebar kind menu runs the chosen action on click" {
 test "the sidebar buttons collapse and expand every section" {
     let s = ready()
     let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
-    let fold = main_id(ui.key("root")).child("side").child("kinds").child("fold")
-    let kind0 = main_id(ui.key("root")).child("side").child("kinds").child("kind").index(0)
+    let fold = side_id(ui.key("root")).child("side").child("fold")
+    let kind0 = side_id(ui.key("root")).child("side").child("kinds").child("kind").index(0)
+    s.update(.FoldAll(false))
     click(mut w, mut s, fold.child("fold_all"))
     for n in 0..SECTIONS.len() { assert s.folded[n] }
     show(mut w, mut s)
     assert w.slab.shown.find(kind0) is .None
-    click(mut w, mut s, fold.child("unfold_all"))
+    click(mut w, mut s, fold.child("fold_all"))
     for n in 0..SECTIONS.len() { assert !s.folded[n] }
     show(mut w, mut s)
     assert w.slab.shown.find(kind0) is .Some(_)
@@ -448,11 +476,11 @@ test "the namespace header lines up with the other headers" {
 
 test "the namespace column can be resized and keeps its width" {
     let s = ready()
-    let (before, _) = s.widths(1280.0 - s.left_w())
+    let (before, _) = s.widths(s.page_w())
     assert before > 0.0 && s.sizes.lookup_str(s.ns_key()) is .None
     let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
     pull(mut w, mut s, s.ns_key(), 40.0, 0.0)
-    let (after, _) = s.widths(1280.0 - s.left_w())
+    let (after, _) = s.widths(s.page_w())
     assert std.f32.abs(after - before - 40.0) < 0.1
     let sizes = s.settings().sizes
     assert sizes.find_index({ z => z.0 == s.ns_key() }) is .Some(_)
@@ -555,7 +583,7 @@ test "the footer shows the version on both pages" {
     assert w.slab.shown.find(ver) is .Some(_)
     let home = App {}
     show(mut w, mut home)
-    let hv = ui.key("root").child("home").child("mid").child("foot").child("ver")
+    let hv = ui.key("root").child("home").child("foot").child("ver")
     assert w.slab.shown.find(hv) is .Some(_)
 }
 
@@ -607,7 +635,7 @@ test "the message of a cloud search opens, scrolls, copies a command and closes"
     for i in 0..9 { s.cloud_notes.push(CloudNote { text: "AWS p$i: sign in, then search again", cmd: "aws sso login --profile p$i" }) }
     let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
     show(mut w, mut s)
-    let note = ui.key("root").child("home").child("mid").child("note").child("e")
+    let note = home_id(ui.key("root")).child("note").child("e")
     let last = note.child("all").index(8).child("c")
     // One line at first.
     assert w.slab.shown.find(last) is .None
