@@ -588,15 +588,20 @@ test "a live log stops following while you select text" {
     let x1 = x0 + s.text_cell() * 4.0
     let before = s.docks[0].text.y
     assert s.docks[0].text.follow && before == s.docks[0].text.most(s.log_h())
-    // Hold the mouse down, then let a live line arrive.
+    // A plain click selects nothing and leaves the log following.
     w.input_with(mut s, ui.Input.Move { x: x0, y }, draw, on_msg)
     w.input_with(mut s, ui.Input.Down { x: x0, y }, draw, on_msg)
+    assert s.docks[0].text.follow && s.docks[0].sel_held
+    w.input_with(mut s, ui.Input.Up { x: x0, y }, draw, on_msg)
+    assert s.docks[0].text.follow
+    // Dragging stops following, so a live line does not move the view.
+    w.input_with(mut s, ui.Input.Down { x: x0, y }, draw, on_msg)
+    w.input_with(mut s, ui.Input.Move { x: x1, y }, draw, on_msg)
     assert !s.docks[0].text.follow && s.docks[0].sel_held
     s.apply(.Lines { id: 901, lines: ["2027-01-01T00:00:01.000000Z newer line"] })
     show(mut w, mut s)
     assert s.docks[0].text.y == before
-    // Dragging and releasing still copies the text.
-    w.input_with(mut s, ui.Input.Move { x: x1, y }, draw, on_msg)
+    // Releasing still copies the text.
     w.input_with(mut s, ui.Input.Up { x: x1, y }, draw, on_msg)
     assert s.clip == "line"
 }
