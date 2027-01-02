@@ -101,7 +101,7 @@ priv fn run() needs { std.sys.Host, std.os.Libc, WakeSys, AboutSys, std.sys.Thre
                     .Palette => c.focus(app.child("root").child("pal").child("at").child("card").child("query"))
                     .Entry => c.focus(app.child("root").child("ask").child("at").child("card").child("c").child("r").child("entry"))
                     .Dock => if s.dock < s.docks.len() {
-                        c.focus(pane_id(app.child("root"), s.docks[s.dock]))
+                        c.focus(pane_id(app.child("root"), s.docks[s.dock], s.pane_row(s.dock)))
                     }
                 }
                 s.focus = .Keep

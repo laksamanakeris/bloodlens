@@ -1,0 +1,196 @@
+namespace bloodlens
+
+fn pod_json(name: str, image: str) -> str {
+    r#"{"metadata":{"name":"NAME","namespace":"shop"},"spec":{"nodeName":"n1","containers":[{"name":"app","image":"IMAGE"}]},"status":{"podIP":"10.0.0.1"}}"#.replace("NAME", name).replace("IMAGE", image)
+}
+
+/// An app with four pods in its list.
+fn with_pods() -> App {
+    let s = ready()
+    s.update(.Kind(s.kinds.find_index({ k => k.resource == "pods" }) ?? 0))
+    let rows: Vec<Row> = []
+    for n in 0..4 { rows.push(Row { uid: "p$n", ns: "shop", name: "web-5d8f7c9b6-x2k4$n", cells: ["web-5d8f7c9b6-x2k4$n", if n == 3 { "Failed" } else { "Running" }] }) }
+    s.apply(.Page { id: s.table, page: Page { cols: [Col { name: "Name", wide: false }, Col { name: "Status", wide: false }], rows: move rows, rv: "1" }, first: true, last: true })
+    s.out.clear()
+    s
+}
+
+test "a pod's short name leaves out the hash of its ReplicaSet only" {
+    assert short_pod("web-5d8f7c9b6-x2k4p") == "web-x2k4p"
+    assert short_pod("my-web-5d8f7c9b6-x2k4p") == "my-web-x2k4p"
+    for n in ["db-0", "web", "fluent-bit-x2k4p", "coredns-autoscaler-abcde"] { assert short_pod(n) == n }
+}
+
+test "up to four panes show, and each can go" {
+    let s = ready()
+    s.unlocked = true
+    for t in ["a", "b", "c", "d", "e"] { s.open_term(t, ["true"]) }
+    assert s.next_pane() is .None
+    s.update(.Dock(.AddPane))
+    assert s.split.len() == 2 && s.pane_rows() == 1
+    s.update(.Dock(.AddPane))
+    assert s.split.len() == 3
+    s.update(.Dock(.AddPane))
+    assert s.split.len() == 4 && s.pane_rows() == 2 && s.next_pane() is .None
+    s.update(.Dock(.AddPane))
+    assert s.split.len() == 4
+    // Each row fills the dock, and the panes keep the order of the tabs.
+    let all = s.panes()
+    assert all[0].1 + all[1].1 == s.w - s.left_w() && all[2].1 + all[3].1 == s.w - s.left_w()
+    for i in 1..4 { assert all[i].0 > all[i - 1].0 }
+    // The fifth tab takes the place of the active one.
+    let off = s.docks.find_index({ d => s.split.find_index({ x => x == d.id }) is .None }) ?? 9
+    s.update(.Dock(.Pick(off)))
+    assert s.split.len() == 4 && s.dock == off
+    let id = s.docks[s.dock].id
+    s.update(.Dock(.Unpane(id)))
+    // The tab stays open, without a pane.
+    assert s.split.len() == 3 && s.docks.len() == 5 && s.docks[s.dock].id != id
+    s.update(.Dock(.Close(s.dock)))
+    assert s.split.len() == 2 && s.docks.len() == 4
+    s.update(.Dock(.Close(s.dock)))
+    assert s.split.len() == 0 && s.docks.len() == 3
+}
+
+test "marked pods share one log, and each can be hidden" {
+    let s = with_pods()
+    for n in 0..3 { s.update(.Mark(n)) }
+    s.update(.Logs)
+    assert s.docks.len() == 1 && asked(s).1.ends_with("web-5d8f7c9b6-x2k40")
+    let _ = s.dock_doc(asked(s).0, pod_json("web-5d8f7c9b6-x2k40", "web:1"))
+    // One pod that is gone does not stop the others.
+    let _ = s.dock_failed(asked(s).0, "not found")
+    let _ = s.dock_doc(asked(s).0, pod_json("web-5d8f7c9b6-x2k42", "web:1"))
+    assert s.docks[0].pods.len() == 2 && s.docks[0].feeds.len() == 2 && s.docks[0].error.is_empty()
+    assert asked(s).1.contains("/namespaces/shop/pods/web-5d8f7c9b6-x2k42/log")
+    let (a, b) = (s.docks[0].feeds[0].id, s.docks[0].feeds[1].id)
+    let _ = s.dock_lines(a, ["2027-01-01T03:00:01.000000000Z ERROR one", "2027-01-01T03:00:03.000000000Z three"])
+    let _ = s.dock_lines(b, ["2027-01-01T03:00:02.000000000Z WARN two"])
+    assert s.docks[0].text.lines == ["web-x2k40  ERROR one", "web-x2k42  WARN two", "web-x2k40  three"]
+    assert s.docks[0].bads == 1 && s.docks[0].warns == 1
+    s.update(.Dock(.Level(.Bad)))
+    assert s.docks[0].text.lines == ["web-x2k40  ERROR one"]
+    s.update(.Dock(.Level(.Bad)))
+    s.update(.Dock(.PodOff("web-5d8f7c9b6-x2k40")))
+    assert s.docks[0].text.lines == ["web-x2k42  WARN two"]
+    s.update(.Dock(.PodOff("web-5d8f7c9b6-x2k40")))
+    assert s.docks[0].text.lines.len() == 3
+}
+
+test "logs beside each other scroll to the same moment" {
+    let s = ready()
+    for t in ["one", "two"] { let id = s.id(); let feed = s.id(); s.dock_add(Dock { id, kind: .Log, title: t.clone(), feeds: [Feed { id: feed, who: "" }], text: Text { follow: true } }) }
+    s.update(.Dock(.Split))
+    let (a, b) = (s.docks[0].feeds[0].id, s.docks[1].feeds[0].id)
+    let (fast, slow): (Vec<str>, Vec<str>) = ([], [])
+    for n in 0..200 { fast.push("2027-01-01T03:${10 + n / 60}:${10 + n % 50}.000000000Z f$n") }
+    for n in 100..200 { slow.push("2027-01-01T03:${10 + n / 60}:${10 + n % 50}.000000000Z s$n") }
+    let _ = s.dock_lines(a, fast)
+    let _ = s.dock_lines(b, slow)
+    assert s.two_logs() && s.docks[0].text.follow && s.docks[1].text.follow
+    s.update(.DockAt(s.docks[0].id, .Wheel(-LINE_H * 30.0)))
+    // Both stop, at lines of the same time.
+    assert !s.docks[0].text.follow && !s.docks[1].text.follow
+    assert s.docks[1].top_stamp() >= s.docks[0].top_stamp()
+    // New lines are counted while the log stands still.
+    let _ = s.dock_lines(b, ["2027-01-01T04:00:00.000000000Z late"])
+    assert s.docks[1].missed == 1
+    s.update(.DockAt(s.docks[0].id, .Bottom))
+    assert s.docks[1].text.follow && s.docks[1].missed == 0
+    s.update(.Dock(.Same))
+    s.update(.DockAt(s.docks[0].id, .Wheel(-LINE_H * 30.0)))
+    assert !s.docks[0].text.follow && s.docks[1].text.follow
+}
+
+test "details stay in their tab, and follow the object until it is gone" {
+    let s = with_pods()
+    s.update(.Row(0))
+    s.update(.Keep)
+    assert s.docks.len() == 1 && s.docks[0].kind is .Info && s.docks[0].seen.len() == 1
+    let (watch, get) = (s.docks[0].seen[0].id, s.docks[0].seen[0].get)
+    assert s.seen_doc(get, pod_json("web-5d8f7c9b6-x2k40", "web:1"))
+    assert s.docks[0].seen[0].details.parts.len() > 0
+    // A change reads the details again, and the list goes its own way.
+    let now = s.docks[0].seen[0].row.clone()
+    now.cells[1] = "Failed"
+    s.update(.Row(2))
+    assert s.seen_rows(watch, .Modified, [now.clone()])
+    assert s.docks[0].seen[0].get != 0 && s.docks[0].seen[0].row.cells[1] == "Failed" && !s.docks[0].seen[0].gone
+    assert s.seen_rows(watch, .Deleted, [now.clone()]) && s.docks[0].seen[0].gone
+    s.out.clear()
+    s.update(.Dock(.Close(0)))
+    let stopped = false
+    for c in s.out { if c is .Stop { id } { if id == watch { stopped = true } } }
+    assert stopped
+}
+
+test "a comparison marks only the lines that differ" {
+    let s = with_pods()
+    for n in [0u64, 3] { s.update(.Mark(n)) }
+    s.update(.Compare)
+    assert s.docks[0].seen.len() == 2
+    for n in 0..2 { let get = s.docks[0].seen[n].get; let _ = s.seen_doc(get, pod_json("web-5d8f7c9b6-x2k4$n", "web:${n + 1}")) }
+    let all = s.compare(s.docks[0])
+    let found: u64 = 0
+    for l in all {
+        if l.name == "Status" { assert l.differs && l.cells[0].0 == "Running" && l.cells[1].0 == "Failed"; found += 1 }
+        for c in l.cells { if c.0.contains("web:1") { assert l.differs; found += 1 } }
+        if l.name.ends_with(": Node") || l.name == "Node" { assert !l.differs; found += 1 }
+    }
+    assert found == 3
+}
+
+test "the YAML tab of a Secret never holds its values" {
+    let s = ready()
+    let id = s.id()
+    s.dock_add(Dock { id, kind: .Yaml, title: "db", path: "/api/v1/namespaces/shop/secrets/db", secret: true })
+    s.read_yaml(0)
+    let _ = s.dock_doc(asked(s).0, "apiVersion: v1\nkind: Secret\nmetadata:\n  name: db\ndata:\n  password: aHVudGVyMg==\n")
+    let text = std.text.join(s.docks[0].text.lines, "\n")
+    assert text.contains("password") && !text.contains("aHVudGVyMg") && !text.contains("hunter2")
+    // Show values in the details does not reach the tab.
+    s.reveal = true
+    s.update(.Dock(.Again))
+    let _ = s.dock_doc(asked(s).0, "apiVersion: v1\nkind: Secret\ndata:\n  password: aHVudGVyMg==\n")
+    assert !std.text.join(s.docks[0].text.lines, "\n").contains("aHVudGVyMg")
+}
+
+test "every kind of tab draws in four panes, in the smallest window" {
+    for (w0, h0) in [(1280.0f32, 800.0f32), (860.0, 480.0)] {
+        let s = with_pods()
+        s.w = w0; s.h = h0
+        s.unlocked = true
+        for n in 0..3 { s.update(.Mark(n)) }
+        s.update(.Compare)
+        s.update(.Logs)
+        for n in 0..3 { let _ = s.dock_doc(asked(s).0, pod_json("web-5d8f7c9b6-x2k4$n", "web:1")) }
+        s.open_yaml(0)
+        s.open_term("sh", ["true"])
+        for _ in 0..3 { s.update(.Dock(.AddPane)) }
+        assert s.split.len() == 4
+        let w = ui.Scene.open<Msg>(8192, w0, h0)
+        show(mut w, mut s)
+        s.docks[1].text.follow = false; s.docks[1].bads = 120; s.docks[1].warns = 45
+        let out: u64 = 0
+        let panes = page_id(ui.key("root")).child("dock").child("panes")
+        for p in s.panes() {
+            let body = panes.index(s.pane_row(p.0) ?? 0).child("body").index(s.docks[p.0].id)
+            let .Some(i) = w.slab.shown.find(body) else { assert false; return }
+            let r = w.slab.shown.presented[i]
+            if r.x + r.w > w0 + 0.5 || r.y + r.h > h0 + 0.5 || r.h <= 60.0 { assert "$w0: ${r.x} ${r.y} ${r.w} ${r.h}, dock ${s.dock_h()}" == "" }
+            // The button that closes the pane stays inside it.
+            let .Some(x) = w.slab.shown.find(body.child("tools").child("px")) else { assert false; return }
+            let b = w.slab.shown.presented[x]
+            if b.x + b.w > r.x + r.w + 0.5 { out = out * 10000 + p.0 * 1000 + (b.x + b.w - r.x - r.w).to_u64() }
+        }
+        assert out == 0
+        // The keyboard finds the terminal there.
+        let sh = s.docks.len() - 1
+        assert w.slab.shown.find(pane_id(ui.key("root"), s.docks[sh], s.pane_row(sh))) is .Some(_)
+        // The floating button brings the log to its end.
+        s.docks[1].text.push("one"); s.docks[1].heads.push(0); s.docks[1].error = ""
+        show(mut w, mut s)
+        click(mut w, mut s, panes.index(s.pane_row(1) ?? 0).child("body").index(s.docks[1].id).child("down").child("c").child("b"))
+        assert s.docks[1].text.follow
+    }
+}

@@ -1,0 +1,151 @@
+/// Draws the tabs that hold objects, and what all panes of the dock share.
+namespace bloodlens
+
+/// Each pod of a joined log has its own shade, by day and at night.
+pub const POD_INKS: [(u32, u32); 5] = [(0xffffff, 0x111111), (0xff7a7a, 0xc8102e), (0xa3a3a3, 0x616161), (0xffc2c1, 0x7d0f1c), (0xd98a8a, 0xa8434d)]
+pub fn pod_ink(s: App, n: u64) -> ui.Color { let c = POD_INKS[n % 5]; pick(s, c.0, c.1) }
+
+pub fn DockKind.icon(k: DockKind) -> str { match k { .Term => "terminal", .Log => "text.alignleft", .Edit => "pencil", .Info => "info.circle", .Yaml => "curlybraces" } }
+
+/// The name of a pane, which its tab also has. One pane alone needs none.
+fn pane_name(s: App, mut v: ui.View<Msg>, n: u64, room: f32) {
+    if s.split.len() < 2 || room < 30.0 { return }
+    let d: view Dock = s.docks[n]
+    let f = font(12.5, ui.FACE_SEMIBOLD)
+    icon(mut v, "pi", d.kind.icon(), 11.0, if n == s.dock { accent(s) } else { muted(s) })
+    v.text("pn", cut(mut v, d.title, room - 18.0, f), text_style(mut v, ink(s), 12.5, ui.FACE_SEMIBOLD))
+}
+
+fn pane_x(s: App, mut v: ui.View<Msg>, n: u64) { if s.split.len() > 1 { tool(s, mut v, "px", "xmark", "Close this pane", muted(s), .Dock(.Unpane(s.docks[n].id))) } }
+
+/// Hides and shows each pod of a joined log.
+fn pods_row(s: App, mut v: ui.View<Msg>, n: u64, w: f32) {
+    let d: view Dock = s.docks[n]
+    let f = font(12.0, ui.FACE_MEDIUM)
+    v.row("pods", ui.Box { h: .Fixed(PODS_H), gap: 4.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+        let left = w - 24.0
+        for i in 0..d.pods.len() {
+            let name = short_pod(d.pods[i].name)
+            let wide = v.measure_text(name, f) + 34.0
+            // ponytail: pods without room here can't be hidden. A wider pane or the filter helps.
+            if wide + 40.0 > left { v.text("more", "+${d.pods.len() - i}", text_style(mut v, muted(s), 12.0, ui.FACE_REGULAR)); break }
+            left -= wide + 4.0
+            let on = d.off.find_index({ x => x == d.pods[i].name }) is .None
+            let st = v.style(ui.Style { bg: .Some(if on { raised(s) } else { ui.Color.clear() }), hover_bg: .Some(tint(s, 0.12)), radius: 5.0, pad: ui.Insets.xy(7.0, 0.0) })
+            v.row_ix(i, ui.Box { style: st, w: .Fixed(wide), h: .Fixed(23.0), gap: 6.0, align: .Center }) { mut v =>
+                let dot = v.style(ui.Style { bg: .Some(if on { pod_ink(s, i) } else { ui.Color.clear() }), border: .Some(if on { pod_ink(s, i) } else { muted(s) }), border_w: 1.0, radius: 2.0 })
+                v.rect("d", ui.Box { style: dot, w: .Fixed(9.0), h: .Fixed(9.0) })
+                v.text("t", name, text_style(mut v, if on { pod_ink(s, i) } else { muted(s) }, 12.0, ui.FACE_MEDIUM))
+            }
+            v.on_click(s.to_tab(n, .PodOff(d.pods[i].name.clone())))
+            v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
+            v.describe_label(d.pods[i].name)
+        }
+    }
+}
+
+fn yaml_pane(s: App, mut v: ui.View<Msg>, n: u64, w: f32) {
+    let d: view Dock = s.docks[n]
+    v.row("tools", ui.Box { h: .Fixed(DOCK_TOOLS), gap: 5.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+        pane_name(s, mut v, n, w - if d.secret && w > 420.0 { 270.0 } else { 150.0 })
+        if d.secret && w > 420.0 { v.text("hid", "Values are hidden", text_style(mut v, muted(s), 12.0, ui.FACE_REGULAR)) }
+        v.spacer("s", .Fill, .Hug)
+        tool(s, mut v, "again", "arrow.clockwise", "Read it again", soft(s), s.to_tab(n, .Again))
+        tool(s, mut v, "copy", "doc.on.doc", "Copy", soft(s), s.to_tab(n, .CopyText))
+        pane_x(s, mut v, n)
+    }
+    hair(s, mut v, "h")
+    if !d.error.is_empty() { v.col("bad", ui.Box { pad: ui.Insets.all(12.0) }) { mut v => problem(s, mut v, "e", d.error) }; return }
+    if d.text.lines.len() == 0 { v.text("wait", "Loading...", v.style(ui.Style { color: .Some(muted(s)), font: font(12.5, ui.FACE_REGULAR), pad: ui.Insets.all(16.0) })); return }
+    lines_list(s, mut v, n)
+}
+
+fn info_pane(s: App, mut v: ui.View<Msg>, n: u64, w: f32) {
+    let d: view Dock = s.docks[n]
+    let many = d.seen.len() > 1
+    let pods = d.seen[0].kind.resource == "pods" && d.seen[0].kind.group.is_empty()
+    v.row("tools", ui.Box { h: .Fixed(DOCK_TOOLS), gap: 5.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
+        let k: view Kind = d.seen[0].kind
+        pane_name(s, mut v, n, std.num.min(w - if !many { 130.0 } else if w > 460.0 { 330.0 } else { 250.0 }, 260.0))
+        if w > 700.0 || s.split.len() < 2 { v.text("k", if many { "${d.seen.len()} ${lower(plural(k.kind))}" } else if d.seen[0].row.ns.is_empty() { k.kind.clone() } else { "${k.kind} in ${d.seen[0].row.ns}" }, text_style(mut v, muted(s), 12.0, ui.FACE_REGULAR)) }
+        v.spacer("s", .Fill, .Hug)
+        if many { pill(s, mut v, "diff", if d.differs { "Show all" } else { "Only what differs" }, false, s.to_tab(n, .Differs)) }
+        if pods { if many && w > 460.0 { pill(s, mut v, "logs", "Logs together", false, s.to_tab(n, .SeenLogs)) } else { tool(s, mut v, "lo", "text.alignleft", if many { "Logs together" } else { "Logs" }, soft(s), s.to_tab(n, .SeenLogs)) } }
+        pane_x(s, mut v, n)
+    }
+    hair(s, mut v, "h")
+    if many { comparison(s, mut v, d, w) } else { one_object(s, mut v, d.seen[0], w) }
+}
+
+fn one_object(s: App, mut v: ui.View<Msg>, x: Seen, w: f32) {
+    // Two columns once each has enough room for its text.
+    let cols: u64 = if w >= 760.0 { 2 } else { 1 }
+    let room = (w - 32.0 - 24.0 * (cols - 1).to_f32()) / cols.to_f32()
+    v.scroll("info", ui.Box { h: .Fill, pad: ui.Insets { left: 16.0, top: 10.0, right: 16.0, bottom: 16.0 } }) { mut v =>
+        if x.gone { v.row("gone", ui.Box { gap: 5.0, align: .Center, pad: ui.Insets { bottom: 6.0 } }) { mut v => mark(mut v, "m", .Bad, tone_mark(s, .Bad)); v.text("t", "This object is gone. These are its last details.", text_style(mut v, tone_color(s, .Bad), 12.5, ui.FACE_MEDIUM)) } }
+        v.row("cols", ui.Box { gap: 24.0 }) { mut v =>
+            // The longest part goes to the second column, with what follows it.
+            let parts = x.details.parts.len()
+            let half = if cols == 1 { parts } else { (parts + 1) / 2 }
+            v.col_ix(0, ui.Box { w: .Fixed(room), gap: 5.0 }) { mut v =>
+                trail_charts(s, mut v, x, room)
+                fields(s, mut v, "facts", s.seen_facts(x), room)
+                for p in 0..half { v.col_at("part", p, ui.Box { gap: 4.0 }) { mut v => part(s, mut v, x.details.parts[p], room) } }
+            }
+            if cols == 2 { v.col_ix(1, ui.Box { w: .Fixed(room), gap: 5.0 }) { mut v => for p in half..parts { v.col_at("part", p, ui.Box { gap: 4.0 }) { mut v => part(s, mut v, x.details.parts[p], room) } } } }
+        }
+    }
+}
+
+/// CPU and memory since the app connected.
+fn trail_charts(s: App, mut v: ui.View<Msg>, x: Seen, w: f32) {
+    if s.seen_use(x) is .None { return }
+    let points = if x.kind.resource == "pods" { s.pod_use.sum(["${x.row.ns}/${x.row.name}"]) } else { s.node_use.sum(["/${x.row.name}"]) }
+    let (cpu, mem) = use_charts(points)
+    v.row("use", ui.Box { gap: 10.0 }) { mut v => chart(s, mut v, 0, cpu, (w - 10.0) / 2.0); chart(s, mut v, 1, mem, (w - 10.0) / 2.0) }
+}
+
+/// Several objects in columns. A line in which they differ has a dot and darker text.
+fn comparison(s: App, mut v: ui.View<Msg>, d: Dock, w: f32) {
+    let n = d.seen.len()
+    let key = clamp(w * 0.22, 90.0, 190.0)
+    let each = (w - 32.0 - key) / n.to_f32()
+    let bold = font(12.5, ui.FACE_SEMIBOLD)
+    v.row("names", ui.Box { h: .Fixed(30.0), align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+        v.spacer("k", .Fixed(key), .Hug)
+        for i in 0..n {
+            let x: view Seen = d.seen[i]
+            v.row_ix(i, ui.Box { w: .Fixed(each), gap: 5.0, align: .Center }) { mut v =>
+                let t = if x.gone { Tone.Bad } else { health(x.cols, x.row.cells) }
+                if !(t is .None) { mark(mut v, "m", t, tone_mark(s, t)) }
+                v.text("t", cut(mut v, if x.gone { "${short_pod(x.row.name)}, gone" } else { short_pod(x.row.name) }, each - 28.0, bold), text_style(mut v, ink(s), 12.5, ui.FACE_SEMIBOLD))
+            }
+            v.describe_label(x.row.name)
+        }
+    }
+    hair(s, mut v, "h2")
+    let all = s.compare(d)
+    if d.differs { all.retain({ l => l.differs }) }
+    if all.len() == 0 { v.text("same", "They do not differ", v.style(ui.Style { color: .Some(muted(s)), font: font(12.5, ui.FACE_REGULAR), pad: ui.Insets.all(16.0) })); return }
+    v.scroll("lines", ui.Box { h: .Fill, pad: ui.Insets { left: 16.0, top: 4.0, right: 16.0, bottom: 12.0 } }) { mut v =>
+        for l in 0..all.len() {
+            let line: view Line = all[l]
+            let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(row_hover(s)) })
+            v.row_ix(l, ui.Box { style: st, pad: ui.Insets.xy(0.0, 4.0) }) { mut v =>
+                v.row("k", ui.Box { w: .Fixed(key), gap: 6.0, align: .Center }) { mut v =>
+                    let dot = v.style(ui.Style { bg: .Some(if line.differs { accent(s) } else { ui.Color.clear() }), radius: 3.0 })
+                    v.rect("d", ui.Box { style: dot, w: .Fixed(6.0), h: .Fixed(6.0) })
+                    v.text("t", cut(mut v, line.name, key - 24.0, font(12.0, ui.FACE_MEDIUM)), text_style(mut v, if line.differs { ink(s) } else { muted(s) }, 12.0, if line.differs { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }))
+                }
+                for i in 0..n {
+                    let (text, tone) = line.cells[i].clone()
+                    v.row_ix(i, ui.Box { w: .Fixed(each), gap: 5.0, align: .Center }) { mut v =>
+                        if !(tone is .None) { mark(mut v, "m", tone, tone_mark(s, tone)) }
+                        let c = if text.is_empty() || !line.differs { muted(s) } else if tone is .None { ink(s) } else { tone_color(s, tone) }
+                        v.text_box("v", if text.is_empty() { "None" } else { clip(text, 300) }, .Fixed(each - 12.0 - if tone is .None { 0.0 } else { MARK_W }), .Hug, text_style(mut v, c, 12.0, ui.FACE_REGULAR))
+                    }
+                }
+            }
+        }
+    }
+}

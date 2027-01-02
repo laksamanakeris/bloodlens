@@ -200,7 +200,7 @@ test "a selection follows its line when the oldest lines leave" {
 test "go to bottom returns the log to the latest line" {
     let s = ready()
     let (n, _) = log_dock(mut s)
-    let h = s.log_h()
+    let h = s.log_h(0)
     for i in 0..30 { s.docks[n].text.push("line $i") }
     s.docks[n].text.follow = true
     s.dock_fit()
