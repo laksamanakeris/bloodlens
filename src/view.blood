@@ -405,7 +405,7 @@ fn home(s: App, mut v: ui.View<Msg>) {
             }
             hair(s, mut v, "h1")
             if !s.ctx_error.is_empty() { v.col("bad", ui.Box { pad: ui.Insets.all(14.0) }) { mut v => problem(s, mut v, "e", s.ctx_error) } }
-            if !s.cloud_note.is_empty() { v.col("note", ui.Box { pad: ui.Insets.all(14.0) }) { mut v => problem(s, mut v, "e", s.cloud_note) } }
+            if s.cloud_notes.len() > 0 { v.col("note", ui.Box { pad: ui.Insets.all(14.0) }) { mut v => cloud_problems(s, mut v) } }
             for f in s.sources { if !f.error.is_empty() { v.col("file", ui.Box { pad: ui.Insets.all(14.0) }) { mut v => problem(s, mut v, "e", "Couldn't read ${file_name(f.path)}. ${f.error}") }; break } }
             let total = std.num.max(v.width() - s.left_w(), 300.0)
             let file_w: f32 = std.num.min(total * 0.22, 220.0)
@@ -516,6 +516,29 @@ fn problem(s: App, mut v: ui.View<Msg>, key: str, text: str) {
         icon(mut v, "i", "exclamationmark.triangle.fill", 11.5, tone_color(s, .Bad))
         v.text("t", text, v.style(ui.Style { color: .Some(error_ink(s)), font: font(12.5, ui.FACE_REGULAR) }))
         v.describe_live_polite()
+    }
+}
+
+/// What a cloud search couldn't read. A click on a command copies it.
+fn cloud_problems(s: App, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { bg: .Some(error_bg(s)), border: .Some(error_edge(s)), border_w: 1.0, radius: 7.0, pad: ui.Insets { left: 12.0, top: 6.0, right: 6.0, bottom: 6.0 }, fade_enter: true })
+    let words = v.style(ui.Style { color: .Some(error_ink(s)), font: font(12.5, ui.FACE_REGULAR) })
+    v.row("e", ui.Box { style: st, gap: 8.0 }) { mut v =>
+        v.col("s", ui.Box { w: .Hug, h: .Fixed(28.0), justify: .Center }) { mut v => icon(mut v, "i", "exclamationmark.triangle.fill", 11.5, tone_color(s, .Bad)) }
+        // More than six scroll, so the list of clusters keeps its room. A part of the next one shows.
+        v.scroll("all", ui.Box { w: .Fill, h: if s.cloud_notes.len() > 6 { .Fixed(206.0) } else { .Hug }, gap: 4.0 }) { mut v =>
+            for i in 0..s.cloud_notes.len() {
+                let n = s.cloud_notes[i]
+                v.row_ix(i, ui.Box { gap: 8.0, align: .Center, pad: ui.Insets.xy(0.0, if n.cmd.is_empty() { 6.0 } else { 0.0 }) }) { mut v =>
+                    v.text("t", n.text, words)
+                    if !n.cmd.is_empty() {
+                        chip(s, mut v, "c", "doc.on.doc", n.cmd, false, .CopyCmd(n.cmd.clone()))
+                        v.describe_label("Copy ${n.cmd}")
+                    }
+                }
+            }
+        }
+        tool(s, mut v, "x", "xmark", "Close", soft(s), .CloseCloudNotes)
     }
 }
 

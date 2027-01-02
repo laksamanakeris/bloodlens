@@ -49,6 +49,7 @@ priv fn bad_line(place: str, o: std.sys.Output) -> str {
 }
 
 const FIND: str = ".find-"
+const NO_REGION: str = "it has no region"
 
 /// Looks for the clusters of one of `CLOUDS`. Answers `ok <how many> <file>`, `bad <place> <why>` or
 /// `none`, with tabs between.
@@ -93,7 +94,7 @@ priv fn gather(cloud: str, tools: Tools, found: Vec<str>, tmp: str, until: u64, 
         for i in 0..found.len() {
             let own = said[i].stdout.trim().clone()
             if own.is_empty() { own = tools.zone.clone() }
-            if own.is_empty() { bad.push("bad\t${found[i]}\tit has no region. Set one with: aws configure set region <region> --profile ${found[i]}\n") }
+            if own.is_empty() { bad.push("bad\t${found[i]}\t$NO_REGION\n") }
             else { places.push((found[i].clone(), own)) }
         }
     } else { for p in found { places.push((p.clone(), "")) } }
@@ -167,28 +168,38 @@ pub fn parse_found(out: str) -> Found {
     f
 }
 
-/// What to do about the places that couldn't be read. Empty when there are none.
-pub fn cloud_help(cloud: str, bad: Vec<(str, str)>) -> str {
-    let signin: Vec<str> = []
-    let other: Vec<str> = []
+/// One problem of a cloud search, and the command that helps, if there is one.
+pub struct CloudNote { text: str, cmd: str = "" }
+
+/// `a` as one word of a shell command. The user pastes it, so a name must never run as a command.
+pub fn sh_word(a: str) -> str {
+    let b: [u8] = a
+    let plain = b.len() > 0
+    for c in b { if !(word_byte(c) || c == '-' || c == '.' || c == '@' || c == '/') { plain = false } }
+    if plain { a.clone() } else { "'${a.replace("'", "'\\''")}'" }
+}
+
+/// What to do about the places that couldn't be read. Each text goes after the name of the cloud.
+pub fn cloud_help(cloud: str, bad: Vec<(str, str)>) -> Vec<CloudNote> {
+    let out: Vec<CloudNote> = []
     for b in bad {
         let w = lower(b.1)
-        if ["expired", "sso", "login", "log in", "credentials", "token"].find_index({ x => w.contains(x) }) is .Some(_) { signin.push(b.0.clone()) }
-        else { other.push("${b.0}: ${b.1}") }
+        // The cloud itself stands for a tool that failed before it named a place.
+        let at = if b.0 == cloud { "" } else { " ${b.0}" }
+        if ["expired", "sso", "login", "log in", "credentials", "token"].find_index({ x => w.contains(x) }) is .Some(_) {
+            // Azure and Google have one sign-in for all places.
+            let (who, cmd) = match cloud { "aws" => (at, "aws sso login --profile ${sh_word(b.0)}"), "azure" => ("", "az login"), _ => ("", "gcloud auth login") }
+            if out.find_index({ n => n.cmd == cmd }) is .None { out.push(CloudNote { text: "$who: sign in, then search again", cmd }) }
+        }
+        else if b.1 == NO_REGION { out.push(CloudNote { text: "$at: $NO_REGION. Set one", cmd: "aws configure set region <region> --profile ${sh_word(b.0)}" }) }
+        else { out.push(CloudNote { text: "$at: ${b.1}" }) }
     }
-    let out: Vec<str> = []
-    if signin.len() > 0 {
-        let how = match cloud { "aws" => "aws sso login --profile <name>", "azure" => "az login", _ => "gcloud auth login" }
-        out.push("Sign in again with \"$how\", then search once more: ${std.text.join(signin, ", ")}")
-    }
-    for n in 0..std.num.min(other.len(), 4) { out.push(other[n].clone()) }
-    if other.len() > 4 { out.push("and ${other.len() - 4} more") }
-    std.text.join(out, "\n")
+    out
 }
 
 fn App.find_clouds(mut s: App) {
     if s.seeking.len() > 0 { return }
-    s.cloud_note = ""; s.cloud_count = 0; s.cloud_none = 0
+    s.cloud_notes.clear(); s.cloud_count = 0; s.cloud_none = 0
     for c in CLOUDS {
         let id = s.id()
         s.seeking.push((id, c.0.clone()))
@@ -203,13 +214,13 @@ fn App.cloud_ran(mut s: App, id: u64, ok: bool, out: str) -> bool {
     s.seeking.retain({ x => x.0 != id })
     let name = CLOUDS[CLOUDS.find_index({ c => c.0 == cloud }) ?? 0].1
     let f = parse_found(out)
-    let why = if ok { cloud_help(cloud, f.bad) } else { out.clone() }
-    if !why.is_empty() { s.cloud_note = "${s.cloud_note}\n$name: $why".trim().clone() }
+    let notes: Vec<CloudNote> = if ok { cloud_help(cloud, f.bad) } else { [CloudNote { text: ": $out" }] }
+    for n in notes { s.cloud_notes.push(CloudNote { text: "$name${n.text}", cmd: n.cmd.clone() }) }
     s.cloud_count += f.count
     if f.missing { s.cloud_none += 1 }
     if f.count > 0 { s.update(.Added([f.file.clone()])) }
     if s.seeking.len() == 0 {
-        if s.cloud_none == CLOUDS.len() { s.cloud_note = "To find clusters in a cloud, install its tool and sign in: aws, az or gcloud." }
+        if s.cloud_none == CLOUDS.len() { s.cloud_notes = [CloudNote { text: "To find clusters in a cloud, install its tool and sign in: aws, az or gcloud." }] }
         else { s.say("Found ${s.cloud_count} ${if s.cloud_count == 1 { "cluster" } else { "clusters" }} in the cloud", false) }
     }
     true

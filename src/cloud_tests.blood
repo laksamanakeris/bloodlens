@@ -46,7 +46,7 @@ test "a cloud search keeps what it can read, says what it can't, and leaves noth
         std.os.mkdir_all("$dir/home/clouds/.find-1-aws")?
         let out = search_cloud("aws", t)?
         let file = "$dir/home/clouds/aws.yaml"
-        assert out.contains("bad\tbad\tAccess denied\n") && out.contains("bad\tlost\tit has no region.") && out.ends_with("ok\t2\t$file\n")
+        assert out.contains("bad\tbad\tAccess denied\n") && out.contains("bad\tlost\tit has no region\n") && out.ends_with("ok\t2\t$file\n")
         let f = parse_found(out)
         assert f.count == 2 && f.bad.len() == 2 && f.file == file
         let text = std.bytes.Bytes.new()
