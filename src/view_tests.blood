@@ -558,3 +558,27 @@ test "a mouse can drag a tab to a new place in the dock bar" {
     assert s.docks[0].id == ids[1] && s.docks[1].id == ids[2] && s.docks[2].id == ids[0]
     assert s.docks[s.dock].id == ids[2] && s.tab_drag is .None
 }
+
+test "the message of a cloud search opens, scrolls, copies a command and closes" {
+    let s = App {}
+    s.w = 1280.0; s.h = 800.0
+    for i in 0..9 { s.cloud_notes.push(CloudNote { text: "AWS p$i: sign in, then search again", cmd: "aws sso login --profile p$i" }) }
+    let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
+    show(mut w, mut s)
+    let note = ui.key("root").child("home").child("mid").child("note").child("e")
+    let last = note.child("all").index(8).child("c")
+    // One line at first.
+    assert w.slab.shown.find(last) is .None
+    click(mut w, mut s, note.child("top").child("show"))
+    show(mut w, mut s)
+    let (x, y) = middle(w, note.child("all"))
+    let (_, before) = middle(w, last)
+    w.input_with(mut s, ui.Input.Wheel { x, y, dy: 320.0 }, draw, on_msg)
+    show(mut w, mut s)
+    let (_, after) = middle(w, last)
+    assert after < before
+    click(mut w, mut s, last)
+    assert s.clip == "aws sso login --profile p8"
+    click(mut w, mut s, note.child("top").child("x"))
+    assert s.cloud_notes.len() == 0
+}
