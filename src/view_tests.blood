@@ -63,7 +63,10 @@ test "every hint of the details panel stays inside a narrow window" {
     for i in 1..60 { show(mut w, mut s); w.input_with(mut s, ui.Input.Tick { now_ns: i * 16_000_000 }, draw, on_msg) }
     show(mut w, mut s)
     let bar = main_id(ui.key("root")).child("right").child("over").child("drawer").child("d").child("t").child("tools")
-    for tool in [bar.child("lo"), bar.index(0).child("b"), bar.index(drawer_deeds(s.drawer_w(), true) - 1).child("b"), bar.child("mo"), bar.child("x")] {
+    let tools: Vec<ui.Id> = [bar.child("lo"), bar.child("mo"), bar.child("x")]
+    // On Windows the buttons of the window can leave room for none of these.
+    for i in 0..drawer_deeds(s.drawer_w(), true) { tools.push(bar.index(i).child("b")) }
+    for tool in tools {
         let .Some(i) = w.slab.shown.find(tool.child("tip").child("b")) else { assert false; return }
         let r = w.slab.shown.presented[i]
         assert r.x > s.left_w() && r.x + r.w <= 1100.0
