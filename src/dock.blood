@@ -68,6 +68,8 @@ pub struct Dock {
     sel_from: Option<Spot> = .None
     sel_caret: Spot = Spot { line: 0, at: 0 }
     sel_held: bool = false
+    /// The selection paused a live log, so a plain click clears it and follows again.
+    sel_live: bool = false
 
     ed: Editor = Editor {}
     save: Save = .Replace
@@ -436,7 +438,7 @@ priv fn Dock.show(mut d: Dock, n: u64) {
 /// Rebuilds what shows from the lines kept.
 fn Dock.relay(mut d: Dock) {
     d.text.lines.clear(); d.text.rows.clear(); d.heads.clear()
-    d.sel_from = .None; d.sel_caret = Spot { line: 0, at: 0 }; d.sel_held = false
+    d.sel_from = .None; d.sel_caret = Spot { line: 0, at: 0 }; d.sel_held = false; d.sel_live = false
     for n in 0..d.lines.len() { d.show(n) }
 }
 
@@ -532,6 +534,7 @@ fn App.dock_lines(mut s: App, id: u64, lines: Vec<str>) -> bool {
         let who = s.docks[i].feeds[f].who.clone()
         let had = s.docks[i].lines.len()
         let old_held = s.docks[i].sel_held
+        let old_live = s.docks[i].sel_live
         let old_from = s.docks[i].sel_from
         let old_caret = s.docks[i].sel_caret
         let from_anchor: Option<(u64, u64)> = .None
@@ -559,6 +562,7 @@ fn App.dock_lines(mut s: App, id: u64, lines: Vec<str>) -> bool {
                     s.docks[i].sel_from = .Some(Spot { line: fl, at: a.1 })
                     s.docks[i].sel_caret = Spot { line: cl, at: c.1 }
                     s.docks[i].sel_held = old_held
+                    s.docks[i].sel_live = old_live
                 }
             }
             let after = s.docks[i].text.rows.len()
@@ -668,7 +672,7 @@ fn App.dock_do(mut s: App, move m: DockMsg) {
             s.docks[i].diffing = !s.docks[i].diffing
             s.docks[i].text = Text { lines: diff(s.docks[i].ed.was, s.docks[i].ed.text()), across: s.log_across(s.tab_w(i)) }
             s.docks[i].text.rewrap()
-            s.docks[i].sel_from = .None; s.docks[i].sel_caret = Spot { line: 0, at: 0 }; s.docks[i].sel_held = false
+            s.docks[i].sel_from = .None; s.docks[i].sel_caret = Spot { line: 0, at: 0 }; s.docks[i].sel_held = false; s.docks[i].sel_live = false
             if !s.docks[i].diffing { s.focus = .Dock }
         }
         .Close(n) => s.dock_close(n)
@@ -687,16 +691,21 @@ fn App.dock_do(mut s: App, move m: DockMsg) {
             let most = s.docks[i].text.most(h)
             s.docks[i].text.y = clamp(s.docks[i].text.y + dy, 0.0, most)
             s.docks[i].text.follow = s.docks[i].text.y >= most - 1.0
+            s.docks[i].sel_live = false
         }
         .Find(t) => { s.docks[i].find = move t; s.docks[i].relay(); s.docks[i].text.follow = true; s.docks[i].text.settle(h) }
         .Stamps => { s.docks[i].stamps = !s.docks[i].stamps; s.docks[i].relay(); s.docks[i].text.settle(h) }
         .Previous => { s.docks[i].previous = !s.docks[i].previous; s.feed(i) }
         .Only(c) => { s.docks[i].only = move c; s.feed(i) }
         .SaveLog => { s.save_name = "${s.docks[i].title}.log"; s.save_text = std.text.join(s.docks[i].text.lines, "\n") }
-        .Bottom => { let most = s.docks[i].text.most(h); s.docks[i].text.y = most; s.docks[i].text.follow = true }
+        .Bottom => { let most = s.docks[i].text.most(h); s.docks[i].text.y = most; s.docks[i].text.follow = true; s.docks[i].sel_live = false }
         .Select { spot, extend, clicks } => {
             let n = s.docks[i].text.lines.len()
             if n > 0 {
+                if extend || clicks > 1 {
+                    if s.docks[i].text.follow { s.docks[i].sel_live = true }
+                    s.docks[i].text.follow = false
+                }
                 let line = std.num.min(spot.line, n - 1)
                 let line_len = s.docks[i].text.lines[line].len()
                 let at = std.num.min(spot.at, line_len)
@@ -710,6 +719,12 @@ fn App.dock_do(mut s: App, move m: DockMsg) {
                 } else if extend && s.docks[i].sel_from is .Some(_) {
                     s.docks[i].sel_caret = one
                 } else {
+                    // A plain click clears the selection and follows again if the selection paused a live log.
+                    if clicks == 1 && s.docks[i].sel_live {
+                        s.docks[i].text.follow = true
+                        s.docks[i].text.settle(h)
+                    }
+                    s.docks[i].sel_live = false
                     s.docks[i].sel_from = .Some(one); s.docks[i].sel_caret = one
                 }
                 s.docks[i].sel_held = true
@@ -720,7 +735,12 @@ fn App.dock_do(mut s: App, move m: DockMsg) {
             if n > 0 {
                 let line = std.num.min(spot.line, n - 1)
                 let at = std.num.min(spot.at, s.docks[i].text.lines[line].len())
-                s.docks[i].sel_caret = Spot { line, at }
+                let next = Spot { line, at }
+                if next != s.docks[i].sel_caret {
+                    if s.docks[i].text.follow { s.docks[i].sel_live = true }
+                    s.docks[i].text.follow = false
+                    s.docks[i].sel_caret = next
+                }
             }
         }
         .SelectRelease => if s.docks[i].sel_held {
@@ -732,6 +752,8 @@ fn App.dock_do(mut s: App, move m: DockMsg) {
         .SelectAll => {
             let n = s.docks[i].text.lines.len()
             if n > 0 {
+                if s.docks[i].text.follow { s.docks[i].sel_live = true }
+                s.docks[i].text.follow = false
                 s.docks[i].sel_from = .Some(Spot { line: 0, at: 0 })
                 s.docks[i].sel_caret = Spot { line: n - 1, at: s.docks[i].text.lines[n - 1].len() }
                 s.docks[i].sel_held = false
