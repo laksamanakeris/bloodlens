@@ -1583,15 +1583,8 @@ pub fn App.update(mut s: App, move msg: Msg) {
         .Entry(t) => s.entry = move t
         .Reveal => { s.reveal = !s.reveal; if s.tab is .Yaml { s.show_yaml() } else { s.ask_details() } }
         .Copy => {
-            if s.open && s.tab is .Yaml {
-                s.clip = std.text.join(s.text.lines, "\n")
-            } else {
-                let chosen = if !s.dock_folded && s.docks.len() > 0 && s.dock < s.docks.len() && s.docks[s.dock].kind is .Log {
-                    s.docks[s.dock].selected()
-                } else { "" }
-                s.clip = if !chosen.is_empty() { chosen }
-                    else if s.selected() is .Some(i) { s.rows[i].name.clone() } else { "" }
-            }
+            s.clip = if s.open && s.tab is .Yaml { std.text.join(s.text.lines, "\n") }
+                else if s.selected() is .Some(i) { s.rows[i].name.clone() } else { "" }
             if !s.clip.is_empty() { s.say("Copied", false) }
         }
         .CopyName => {
