@@ -101,6 +101,11 @@ pub fn new_pane(cell_w: f32, cell_h: f32, w: f32, h: f32) -> ui.terminal.PaneSta
     let size = m.grid_for(w, h)
     let p = ui.terminal.PaneState.with_platform(size.rows, size.cols, .Dark, if std.os.windows() { .Other } else { .MacOs })
     p.set_metrics(m, TERM_PT)
+    // The same black as the page around it, `term_bg`.
+    let look = ui.terminal.Theme.dark()
+    look.bg = vt.Rgb { r: 0, g: 0, b: 0 }
+    look.cursor_text = look.bg
+    p.set_custom_theme(move look, .Dark)
     p
 }
 

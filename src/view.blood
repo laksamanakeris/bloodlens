@@ -4,43 +4,99 @@ namespace bloodlens
 fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
 /// One color per theme.
 fn pick(s: App, dark: u32, light: u32) -> ui.Color { rgb(if s.light { light } else { dark }) }
-/// Text and icons drawn on the teal fill stay white in both themes.
+/// Text and icons drawn on red stay white in both themes.
 fn on_color() -> ui.Color { rgb(0xffffff) }
-/// Freelens's dark and light colors.
-fn canvas(s: App) -> ui.Color { pick(s, 0x1e2124, 0xf4f5f7) }
-fn panel(s: App) -> ui.Color { pick(s, 0x272a2e, 0xffffff) }
-fn raised(s: App) -> ui.Color { pick(s, 0x2f3338, 0xeef1f4) }
-fn line(s: App) -> ui.Color { pick(s, 0x373a3e, 0xd8dce1) }
-fn ink(s: App) -> ui.Color { pick(s, 0xffffff, 0x1c2024) }
-fn soft(s: App) -> ui.Color { pick(s, 0xb9bec4, 0x3f464e) }
-fn muted(s: App) -> ui.Color { pick(s, 0x8e9297, 0x666e77) }
-fn accent(s: App) -> ui.Color { pick(s, 0x00a7a0, 0x00756f) }
-/// The accent, dark enough for white text on it.
-fn fill(s: App) -> ui.Color { pick(s, 0x007f7a, 0x00726d) }
+// Red and white by day, red and black at night. Red says both "chosen" and "failed", so a state always has
+// a shape as well, see `mark`.
+fn canvas(s: App) -> ui.Color { pick(s, 0x000000, 0xffffff) }
+fn panel(s: App) -> ui.Color { pick(s, 0x0c0c0c, 0xffffff) }
+fn raised(s: App) -> ui.Color { pick(s, 0x1e1e1e, 0xf3f3f3) }
+fn line(s: App) -> ui.Color { pick(s, 0x2c2c2c, 0xe2e2e2) }
+/// Around an empty box that can be ticked.
+fn edge() -> ui.Color { rgb(0x808080) }
+fn ink(s: App) -> ui.Color { pick(s, 0xffffff, 0x111111) }
+fn soft(s: App) -> ui.Color { pick(s, 0xc8c8c8, 0x3d3d3d) }
+fn muted(s: App) -> ui.Color { pick(s, 0xa3a3a3, 0x616161) }
+/// Red for links, icons and lines on the page.
+fn accent(s: App) -> ui.Color { pick(s, 0xff7a7a, 0xc8102e) }
+/// Red to draw white text on, for buttons and whatever is chosen, and the same under the pointer.
+fn fill(s: App) -> ui.Color { pick(s, 0xd81f2b, 0xc8102e) }
+fn fill_hover(s: App) -> ui.Color { pick(s, 0xbf1a25, 0xa50d25) }
+/// A row under the pointer.
+fn row_hover(s: App) -> ui.Color { pick(s, 0x1c0507, 0xfdeeee) }
 /// The ink at strength `a` as the eye sees it. Blending is linear, so the alpha is squared to match.
 fn tint(s: App, a: f32) -> ui.Color { let base = if s.light { 0x000000 } else { 0xffffff }; ui.Color.from_rgb(base, a * a * 1.4) }
-/// White at strength `a`, for controls drawn on a colored strip.
+/// White at strength `a`, for controls drawn on red.
 fn white_tint(a: f32) -> ui.Color { ui.Color.from_rgb(0xffffff, a * a * 1.4) }
-fn input_bg(s: App) -> ui.Color { pick(s, 0x17191c, 0xffffff) }
-fn rail_bg(s: App) -> ui.Color { pick(s, 0x191b1e, 0xeceff3) }
-fn well_bg(s: App) -> ui.Color { pick(s, 0x17191c, 0xffffff) }
-fn term_bg() -> ui.Color { rgb(0x0f1116) }
-fn tip_bg(s: App) -> ui.Color { pick(s, 0x0d0f11, 0x2b3035) }
-fn error_bg(s: App) -> ui.Color { pick(s, 0x3d2023, 0xfbe9e8) }
-fn error_edge(s: App) -> ui.Color { pick(s, 0x6d2f33, 0xe9a8a5) }
-fn error_ink(s: App) -> ui.Color { pick(s, 0xffb3b0, 0x8f1d1b) }
-fn footer_ok(s: App) -> ui.Color { pick(s, 0x00615d, 0x0f766e) }
-fn footer_warn(s: App) -> ui.Color { pick(s, 0x9a4d00, 0xb45309) }
+fn input_bg(s: App) -> ui.Color { canvas(s) }
+/// The red side at the left. What is chosen there is white, with `side_key` on it.
+fn side_bg(s: App) -> ui.Color { pick(s, 0xc21825, 0xc8102e) }
+fn side_key(s: App) -> ui.Color { pick(s, 0xb3141f, 0xc8102e) }
+/// The strip at the far left, and the status bar.
+fn rail_bg(s: App) -> ui.Color { pick(s, 0xa8131f, 0xa50d25) }
+fn bar_bg(s: App) -> ui.Color { pick(s, 0x0c0c0c, 0xf6f6f6) }
+fn well_bg(s: App) -> ui.Color { canvas(s) }
+fn term_bg() -> ui.Color { rgb(0x000000) }
+fn tip_bg(s: App) -> ui.Color { pick(s, 0x1e1e1e, 0x111111) }
+/// The status bar turns over while changes are on, so that can't be missed.
+fn footer_bg(s: App) -> ui.Color { if s.unlocked { pick(s, 0xffffff, 0x111111) } else { rail_bg(s) } }
+fn footer_ink(s: App) -> ui.Color { if s.unlocked { pick(s, 0x000000, 0xffffff) } else { on_color() } }
+/// Behind a log line with a warning.
+fn warn_bg(s: App) -> ui.Color { pick(s, 0x330a0e, 0xfde4e5) }
 fn scrim_back(s: App) -> ui.Color { ui.Color.from_rgb(0x000000, if s.light { 0.28 } else { 0.45 }) }
-fn toast_bad_bg(s: App) -> ui.Color { pick(s, 0x4a1d20, 0xfbe3e2) }
+/// The names of YAML fields.
+fn key_color(s: App) -> ui.Color { pick(s, 0xff9a98, 0xc8102e) }
 
+/// A tone as text.
 fn tone_color(s: App, t: Tone) -> ui.Color {
     match t {
         .None => soft(s)
-        .Ok => pick(s, 0x5cc163, 0x197a34)
-        .Busy => pick(s, 0xffa726, 0xb45309)
-        .Bad => pick(s, 0xff6b64, 0xc62828)
-        .Done => pick(s, 0x7fa8c9, 0x3b6ea5)
+        .Ok => soft(s)
+        .Busy => pick(s, 0xffa9a8, 0xa50d25)
+        .Bad => accent(s)
+        .Done => muted(s)
+    }
+}
+/// A tone as a shape.
+fn tone_mark(s: App, t: Tone) -> ui.Color {
+    match t {
+        .None => pick(s, 0x5c5c5c, 0xbdbdbd)
+        .Ok => pick(s, 0x727272, 0x8a8a8a)
+        .Busy => pick(s, 0xff9a98, 0xee6a72)
+        .Bad => pick(s, 0xff2f3b, 0xc8102e)
+        .Done => pick(s, 0xd0d0d0, 0x3d3d3d)
+    }
+}
+
+/// Points a shape and the gap after it take.
+pub const MARK_W: f32 = 14.0
+const TURN: f32 = 6.2831853
+
+/// The shape of a state, so nobody has to tell it by its color: a triangle for failed, a half circle for in
+/// progress, a full one for healthy, a ring for completed and a short line for the rest.
+fn mark(mut v: ui.View<Msg>, key: str, t: Tone, c: ui.Color) {
+    v.canvas_static(key, ui.Size { w: 9.0, h: 9.0 }) { mut x =>
+        let mid = ui.canvas.Pt.new(4.5, 4.5)
+        match t {
+            .Bad => x.tri_solid(ui.canvas.Pt.new(4.5, 0.6), ui.canvas.Pt.new(9.0, 8.4), ui.canvas.Pt.new(0.0, 8.4), c, 0)
+            .Busy => {
+                x.arc(mid, 3.6, 0.0, TURN, ui.canvas.StrokeStyle { width: 1.3, ink: c })
+                x.arc(mid, 1.8, TURN * 0.25, TURN * 0.75, ui.canvas.StrokeStyle { width: 3.6, ink: c })
+            }
+            .Ok => x.arc(mid, 1.9, 0.0, TURN, ui.canvas.StrokeStyle { width: 3.8, ink: c })
+            .Done => x.arc(mid, 3.2, 0.0, TURN, ui.canvas.StrokeStyle { width: 1.8, ink: c })
+            .None => x.line(ui.canvas.Pt.new(1.0, 4.5), ui.canvas.Pt.new(8.0, 4.5), ui.canvas.StrokeStyle { width: 1.6, ink: c })
+        }
+    }
+}
+
+/// Text that leads somewhere, at most `w` wide. The line under it says so without its color.
+fn link(s: App, mut v: ui.View<Msg>, key: str, text: str, w: f32, f: ui.Font) {
+    let wide = std.num.min(v.measure_text(text, f), w)
+    v.col(key, ui.Box { w: .Fixed(w) }) { mut v =>
+        v.text_box("t", text, .Fixed(w), .Hug, v.style(ui.Style { color: .Some(accent(s)), font: f }))
+        let under = box_style(mut v, accent(s).with_alpha(0.55))
+        v.rect("u", ui.Box { style: under, w: .Fixed(wide), h: .Fixed(1.0) })
     }
 }
 
@@ -83,7 +139,7 @@ fn icon(mut v: ui.View<Msg>, key: str, name: str, pt: f32, c: ui.Color) {
 fn pill(s: App, mut v: ui.View<Msg>, key: str, label: str, strong: bool, msg: Msg) {
     let bg = if strong { fill(s) } else { tint(s, 0.06) }
     let st = v.style(ui.Style {
-        bg: .Some(bg), hover_bg: .Some(if strong { accent(s) } else { tint(s, 0.12) }), pressed_bg: .Some(if strong { fill(s) } else { tint(s, 0.18) })
+        bg: .Some(bg), hover_bg: .Some(if strong { fill_hover(s) } else { tint(s, 0.12) }), pressed_bg: .Some(if strong { fill(s) } else { tint(s, 0.18) })
         color: .Some(if strong { on_color() } else { ink(s) }), radius: 7.0, pad: ui.Insets.xy(11.0, 0.0), font: ui.Font.aligned(12.5, ui.FACE_MEDIUM, .Center)
     })
     v.button_box(key, key_names(label), .Hug, .Fixed(27.0), st, msg.clone())
@@ -94,6 +150,7 @@ pub fn draw(s: App, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box { style: root, h: .Fill }) { mut v =>
         if s.at_home() { home(s, mut v) } else { main_view(s, mut v) }
         edges(s, mut v)
+        if !s.pin_name.is_empty() { pin_name(s, mut v) }
         if s.menu is .Some(_) { ctx_menu(s, mut v) }
         if !(s.pal is .Closed) { palette(s, mut v) }
         if !(s.ask is .None) { ask(s, mut v) }
@@ -269,26 +326,26 @@ fn tip_right(s: App, mut v: ui.View<Msg>, w: f32, h: f32, text: str) {
 }
 
 /// A square button with only an icon. `label` is its hint and its name for a screen reader.
-fn tool(s: App, mut v: ui.View<Msg>, key: str, name: str, hint: str, c: ui.Color, msg: Msg, side: TipSide = .Below) {
+fn tool(s: App, mut v: ui.View<Msg>, key: str, name: str, hint: str, c: ui.Color, msg: Msg, side: TipSide = .Below, on: bool = false) {
     let label = key_names(hint)
-    let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(tint(s, 0.12)), pressed_bg: .Some(tint(s, 0.18)), radius: 6.0 })
+    let st = v.style(ui.Style { bg: .Some(if on { fill(s) } else { ui.Color.clear() }), hover_bg: .Some(if on { fill_hover(s) } else { tint(s, 0.12) }), pressed_bg: .Some(if on { fill(s) } else { tint(s, 0.18) }), radius: 6.0 })
     v.stack(key, ui.Box { style: st, w: .Fixed(28.0), h: .Fixed(28.0) }) { mut v =>
-        v.col("c", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", name, 12.5, c) }
+        v.col("c", ui.Box { w: .Fixed(28.0), h: .Fixed(28.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", name, 12.5, if on { on_color() } else { c }) }
         if side is .Right { tip_right(s, mut v, 28.0, 28.0, label) } else { tip(s, mut v, 28.0, 28.0, label) }
     }
     v.on_click(msg.clone())
     v.describe_label(label)
 }
 
-/// A button with an icon and text.
-fn chip(s: App, mut v: ui.View<Msg>, key: str, name: str, label: str, strong: bool, msg: Msg, h: f32 = 28.0) {
+/// A button with an icon and text. `red` is for one drawn on red.
+fn chip(s: App, mut v: ui.View<Msg>, key: str, name: str, label: str, strong: bool, msg: Msg, h: f32 = 28.0, red: bool = false) {
     let st = v.style(ui.Style {
-        bg: .Some(if strong { fill(s) } else { tint(s, 0.07) }), hover_bg: .Some(if strong { accent(s) } else { tint(s, 0.13) }), pressed_bg: .Some(if strong { fill(s) } else { tint(s, 0.18) })
+        bg: .Some(if red { white_tint(0.26) } else if strong { fill(s) } else { tint(s, 0.10) }), hover_bg: .Some(if red { white_tint(0.36) } else if strong { fill_hover(s) } else { tint(s, 0.16) }), pressed_bg: .Some(if red { white_tint(0.26) } else if strong { fill(s) } else { tint(s, 0.20) })
         radius: 6.0, pad: ui.Insets { left: 7.0, right: 10.0 }
     })
     v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed(h), gap: 4.0, align: .Center }) { mut v =>
-        icon(mut v, "i", name, 11.0, if strong { on_color() } else { soft(s) })
-        v.text("t", label, text_style(mut v, if strong { on_color() } else { ink(s) }, 12.5, ui.FACE_MEDIUM))
+        icon(mut v, "i", name, 11.0, if strong || red { on_color() } else { soft(s) })
+        v.text("t", label, text_style(mut v, if strong || red { on_color() } else { ink(s) }, 12.5, ui.FACE_MEDIUM))
     }
     v.on_click(msg.clone())
     v.describe_label(label)
@@ -315,43 +372,58 @@ fn entry(s: App, mut v: ui.View<Msg>, i: u64) {
     } }
 }
 
+/// A line on the red side. The chosen one is white.
 fn nav(s: App, mut v: ui.View<Msg>, name: str, label: str, side: str, on: bool, msg: Msg) {
-    let st = v.style(ui.Style { bg: .Some(if on { fill(s) } else { ui.Color.clear() }), hover_bg: .Some(if on { fill(s) } else { tint(s, 0.07) }), radius: 5.0, pad: ui.Insets { left: 8.0, right: 8.0 } })
+    let st = v.style(ui.Style { bg: .Some(if on { on_color() } else { ui.Color.clear() }), hover_bg: .Some(if on { on_color() } else { white_tint(0.26) }), radius: 5.0, pad: ui.Insets { left: 8.0, right: 8.0 } })
+    let c = if on { side_key(s) } else { on_color() }
     v.row("nav", ui.Box { style: st, h: .Fixed(27.0), gap: 7.0, align: .Center }) { mut v =>
-        icon(mut v, "i", name, 11.5, if on { on_color() } else { soft(s) })
+        icon(mut v, "i", name, 11.5, c)
         let f = font(12.5, if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
         let text = cut(mut v, label, s.side_w() - 62.0 - side.len().to_f32() * 7.0, f)
-        v.text("t", text, v.style(ui.Style { color: .Some(if on { on_color() } else { soft(s) }), font: f }))
-        if !side.is_empty() { v.spacer("s", .Fill, .Hug); v.text("n", side, text_style(mut v, if on { on_color() } else { muted(s) }, 11.5, ui.FACE_TABULAR_MONO)) }
+        v.text("t", text, v.style(ui.Style { color: .Some(c), font: f }))
+        if !side.is_empty() { v.spacer("s", .Fill, .Hug); v.text("n", side, text_style(mut v, c, 11.5, ui.FACE_TABULAR_MONO)) }
     }
     v.on_click(msg.clone())
     v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
     v.describe_label(label)
 }
 
-/// The same cluster always gets the same color, so it can be told at a glance.
+const BADGES: [u32; 4] = [0x111111, 0x3d3d3d, 0x6e0d1a, 0x8f1022]
+/// The same cluster always gets the same shade. None is the bright red, which means chosen or failed.
 fn badge_color(name: str) -> ui.Color {
-    let all: [u32; 8] = [0x2f7ea8, 0x7a56b8, 0xb0532f, 0x2f8557, 0xa8437c, 0x4a63c0, 0x8a6d1f, 0x5b6b7c]
     let h: u64 = 7
     let b: [u8] = name
     for c in b { h = (h * 31 + c.to_u64()) % 1_000_003 }
-    rgb(all[h % 8])
+    rgb(BADGES[h % 4])
 }
 
 fn badge(s: App, mut v: ui.View<Msg>, key: str, name: str, size: f32, ring: bool) {
-    let ring_color = if s.light { ink(s) } else { on_color() }
-    let st = v.style(ui.Style { bg: .Some(badge_color(name)), radius: size * 0.2, border: .Some(if ring { ring_color } else { ui.Color.clear() }), border_w: 2.0 })
+    let st = v.style(ui.Style { bg: .Some(badge_color(name)), radius: size * 0.2, border: .Some(on_color().with_alpha(if ring { 1.0 } else { 0.45 })), border_w: if ring { 2.0 } else { 1.0 } })
     v.col(key, ui.Box { style: st, w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center }) { mut v => v.text("t", initials(name), text_style(mut v, on_color(), size * 0.38, ui.FACE_SEMIBOLD)) }
+}
+
+/// The whole name of a pinned cluster, beside its badge. Badges come in four shades, so two can look alike.
+fn pin_name(s: App, mut v: ui.View<Msg>) {
+    v.col("pin_name", ui.Box { h: .Fill }) { mut v =>
+        v.spacer("y", .Fixed(1.0), .Fixed(s.pin_y - 11.5))
+        v.row("r", ui.Box { h: .Fixed(23.0) }) { mut v =>
+            v.spacer("x", .Fixed(RAIL_W + 4.0), .Fixed(1.0))
+            let st = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(tip_bg(s)), border: .Some(line(s)), border_w: 1.0, radius: 5.0, pad: ui.Insets.xy(8.0, 0.0) })
+            v.row("b", ui.Box { style: st, w: .Hug, h: .Fixed(23.0), align: .Center }) { mut v => v.text("t", s.pin_name, text_style(mut v, on_color(), 11.5, ui.FACE_MEDIUM)) }
+        }
+    }
 }
 
 /// The strip at the far left: all clusters, then the pinned ones.
 fn rail(s: App, mut v: ui.View<Msg>) {
     let st = v.style(ui.Style { bg: .Some(rail_bg(s)) })
     v.col("rail", ui.Box { style: st, w: .Fixed(RAIL_W), h: .Fill, align: .Center, gap: 10.0 }) { mut v =>
-        v.spacer("lights", .Fill, .Fixed(TOP_H - 10.0))
+        // Behind the window's own buttons, so its red one isn't lost on a red strip.
+        let top = box_style(mut v, panel(s))
+        v.rect("lights", ui.Box { style: top, h: .Fixed(TOP_H) })
         let on = s.at_home()
-        let hs = v.style(ui.Style { bg: .Some(if on { fill(s) } else { tint(s, 0.07) }), hover_bg: .Some(if on { fill(s) } else { tint(s, 0.14) }), radius: 8.0 })
-        v.col("home", ui.Box { style: hs, w: .Fixed(40.0), h: .Fixed(40.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", "square.grid.2x2", 15.0, if on { on_color() } else { ink(s) }) }
+        let hs = v.style(ui.Style { bg: .Some(if on { on_color() } else { white_tint(0.20) }), hover_bg: .Some(if on { on_color() } else { white_tint(0.32) }), radius: 8.0 })
+        v.col("home", ui.Box { style: hs, w: .Fixed(40.0), h: .Fixed(40.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", "square.grid.2x2", 15.0, if on { side_key(s) } else { on_color() }) }
         v.on_click(.Home)
         v.describe_label("All clusters")
         v.spacer("break", .Fixed(1.0), .Fixed(14.0))
@@ -361,14 +433,21 @@ fn rail(s: App, mut v: ui.View<Msg>) {
                 let shown = s.display(t.clone())
                 v.col_ix(i, ui.Box { w: .Fixed(40.0), h: .Fixed(40.0) }) { mut v => badge(s, mut v, "b", shown, 40.0, t == s.at && !s.at_home()) }
                 v.on_click(.Go(t.clone()))
-                on_menu(mut v, .PinMenu(t.clone()))
+                v.on_right_click(.PinMenu(t.clone()))
+                // The strip scrolls and cuts off what leaves it, so the name is drawn over the window.
+                v.on_input_masked(ui.InputMask.of(.Down).with(.Move).with(.Leave).with(.Focus).with(.Blur)) { move e => match e.kind {
+                    .Down { button, .. } => if control_click(button, e.mods) { .Send(.PinMenu(t.clone())) } else { .Pass }
+                    .Move | .Focus => if s.pin_name == shown { .Pass } else { .Send(.PinName(shown.clone(), e.rect.y + e.rect.h / 2.0)) }
+                    .Leave | .Blur => .Send(.PinName("", 0.0))
+                    _ => .Pass
+                } }
                 v.describe_label(shown)
             }
         }
         v.col("look", ui.Box { w: .Fixed(RAIL_W), align: .Center, gap: 4.0, pad: ui.Insets { bottom: 10.0 } }) { mut v =>
             // A Mac has this in the app's menu.
-            if std.os.windows() { tool(s, mut v, "about", "info.circle", "About Bloodlens", muted(s), .About, .Right) }
-            tool(s, mut v, "theme", if s.light { "moon" } else { "sun.max" }, if s.light { "Dark theme" } else { "Light theme" }, muted(s), .UseTheme(!s.light), .Right)
+            if std.os.windows() { tool(s, mut v, "about", "info.circle", "About Bloodlens", on_color(), .About, .Right) }
+            tool(s, mut v, "theme", if s.light { "moon" } else { "sun.max" }, if s.light { "Dark theme" } else { "Light theme" }, on_color(), .UseTheme(!s.light), .Right)
         }
     }
 }
@@ -426,11 +505,11 @@ fn home(s: App, mut v: ui.View<Msg>) {
             } else {
                 v.scroll("list", ui.Box { h: .Fill, pad: ui.Insets.all(6.0) }) { mut v => for i in 0..all.len() { cluster_row(s, mut v, i, all[i], name_w, file_w) } }
             }
-            let foot = v.style(ui.Style { bg: .Some(panel(s)), pad: ui.Insets.xy(16.0, 0.0) })
+            let foot = v.style(ui.Style { bg: .Some(rail_bg(s)), pad: ui.Insets.xy(16.0, 0.0) })
             v.row("foot", ui.Box { style: foot, h: .Fixed(FOOT_H), align: .Center }) { mut v =>
-                v.text("t", "Up and Down to move, Enter to connect. Every connection starts read-only.", text_style(mut v, muted(s), 11.5, ui.FACE_REGULAR))
+                v.text("t", "Up and Down to move, Enter to connect. Every connection starts read-only.", text_style(mut v, on_color(), 11.5, ui.FACE_REGULAR))
                 v.spacer("s", .Fill, .Hug)
-                v.text("ver", "Bloodlens $VERSION", text_style(mut v, muted(s), 11.5, ui.FACE_TABULAR_MONO))
+                v.text("ver", "Bloodlens $VERSION", text_style(mut v, on_color(), 11.5, ui.FACE_TABULAR_MONO))
             }
         }
     }
@@ -442,31 +521,30 @@ fn cluster_row(s: App, mut v: ui.View<Msg>, i: u64, at: (u64, u64), name_w: f32,
     let shown = s.display(t.clone())
     let on = i == s.pick
     let mine = t == s.at
-    let st = v.style(ui.Style { bg: .Some(if on { tint(s, 0.10) } else { ui.Color.clear() }), hover_bg: .Some(tint(s, if on { 0.12 } else { 0.05 })), radius: 7.0, pad: ui.Insets.xy(10.0, 0.0) })
+    let st = v.style(ui.Style { bg: .Some(if on { fill(s) } else { ui.Color.clear() }), hover_bg: .Some(if on { fill_hover(s) } else { row_hover(s) }), radius: 7.0, pad: ui.Insets.xy(10.0, 0.0) })
     v.row_ix(i, ui.Box { style: st, h: .Fixed(PICK_H), align: .Center }) { mut v =>
         v.row("name", ui.Box { w: .Fixed(name_w), gap: 11.0, align: .Center }) { mut v =>
             badge(s, mut v, "b", shown, 30.0, false)
             v.col("t", ui.Box { gap: 1.0 }) { mut v =>
                 let n = cut(mut v, shown, name_w - 56.0, font(13.0, ui.FACE_MEDIUM))
                 let u = cut(mut v, c.server, name_w - 56.0, font(11.0, ui.FACE_REGULAR))
-                v.text("n", n, text_style(mut v, ink(s), 13.0, ui.FACE_MEDIUM))
-                v.text("u", u, text_style(mut v, muted(s), 11.0, ui.FACE_REGULAR))
+                v.text("n", n, text_style(mut v, if on { on_color() } else { ink(s) }, 13.0, ui.FACE_MEDIUM))
+                v.text("u", u, text_style(mut v, if on { on_color() } else { muted(s) }, 11.0, ui.FACE_REGULAR))
             }
         }
         let file = cut(mut v, file_name(t.file), file_w - 12.0, font(12.5, ui.FACE_REGULAR))
-        v.text_box("file", file, .Fixed(file_w), .Hug, text_style(mut v, soft(s), 12.5, ui.FACE_REGULAR))
+        v.text_box("file", file, .Fixed(file_w), .Hug, text_style(mut v, if on { on_color() } else { soft(s) }, 12.5, ui.FACE_REGULAR))
         let (word, tone) = if mine && s.phase is .Connected { ("Connected", Tone.Ok) } else if mine { ("Connecting...", Tone.Busy) } else if t == s.failed { ("Failed", Tone.Bad) } else { ("Disconnected", Tone.None) }
         v.row("st", ui.Box { w: .Fixed(130.0), gap: 7.0, align: .Center }) { mut v =>
-            let c = if tone is .None { muted(s) } else { tone_color(s, tone) }
-            let dot = v.style(ui.Style { bg: .Some(c), radius: 3.5 })
-            v.rect("d", ui.Box { style: dot, w: .Fixed(7.0), h: .Fixed(7.0) })
+            let c = if on { on_color() } else if tone is .None { muted(s) } else { tone_color(s, tone) }
+            mark(mut v, "d", tone, if on { c } else { tone_mark(s, tone) })
             v.text("t", word, text_style(mut v, c, 12.5, ui.FACE_MEDIUM))
             if mine { v.describe_live_polite() }
         }
         v.spacer("s", .Fill, .Hug)
-        if mine { tool(s, mut v, "off", if s.phase is .Connected { "eject" } else { "xmark" }, if s.phase is .Connected { "Disconnect" } else { "Cancel" }, soft(s), .Leave) }
+        if mine { tool(s, mut v, "off", if s.phase is .Connected { "eject" } else { "xmark" }, if s.phase is .Connected { "Disconnect" } else { "Cancel" }, if on { on_color() } else { soft(s) }, .Leave) }
         let pinned = s.pinned(t)
-        tool(s, mut v, "pin", if pinned { "pin.fill" } else { "pin" }, if pinned { "Unpin" } else { "Pin to the left" }, if pinned { accent(s) } else { muted(s) }, .Pin(t.clone()))
+        tool(s, mut v, "pin", if pinned { "pin.fill" } else { "pin" }, if pinned { "Unpin" } else { "Pin to the left" }, if on { on_color() } else if pinned { accent(s) } else { muted(s) }, .Pin(t.clone()))
     }
     v.on_click(.Pick(i))
     on_menu(mut v, .PinMenu(t.clone()))
@@ -476,32 +554,33 @@ fn cluster_row(s: App, mut v: ui.View<Msg>, i: u64, at: (u64, u64), name_w: f32,
 
 /// The kubeconfig files, each of which narrows the list to its own clusters.
 fn files(s: App, mut v: ui.View<Msg>) {
-    let st = v.style(ui.Style { bg: .Some(panel(s)), clip_children: true })
-    v.col("files", ui.Box { style: st, w: .Fixed(s.side_w()), h: .Fill }) { mut v =>
-        v.spacer("lights", .Fill, .Fixed(TOP_H))
+    let st = v.style(ui.Style { bg: .Some(side_bg(s)), clip_children: true })
+    v.col("files", ui.Box { style: st, w: .Fixed(s.side_w()), h: .Fill, gap: 6.0 }) { mut v =>
+        let top = box_style(mut v, panel(s))
+        v.rect("lights", ui.Box { style: top, h: .Fixed(TOP_H) })
         v.scroll("list", ui.Box { h: .Fill, gap: 1.0, pad: ui.Insets { left: 8.0, right: 8.0, bottom: 12.0 } }) { mut v =>
             let sum: u64 = 0
             for f in s.sources { sum += f.items.len() }
             v.col("all", ui.Box {}) { mut v => nav(s, mut v, "square.grid.2x2", "All clusters", "$sum", s.only is .None, .Only(.None)) }
-            heading(s, mut v, "h", "Kubeconfig files")
+            heading(mut v, "h", "Kubeconfig files")
             for i in 0..s.sources.len() {
                 let on = s.only == .Some(i)
                 v.row_ix(i, ui.Box { gap: 2.0, align: .Center }) { mut v =>
                     v.col("n", ui.Box { w: .Fixed(if i == 0 { s.side_w() - 16.0 } else { s.side_w() - 46.0 }) }) { mut v => nav(s, mut v, "doc.text", file_name(s.sources[i].path), if s.sources[i].ready { "${s.sources[i].items.len()}" } else { "" }, on, .Only(.Some(i))) }
-                    if i > 0 { tool(s, mut v, "x", "xmark", "Remove from this list", muted(s), .RemoveFile(i)) }
+                    if i > 0 { tool(s, mut v, "x", "xmark", "Remove from this list", on_color(), .RemoveFile(i)) }
                 }
             }
             v.col("add", ui.Box { pad: ui.Insets { top: 4.0 } }) { mut v => nav(s, mut v, "plus", "Add kubeconfig...", "", false, .AddFiles) }
         }
         if s.phase is .Connected {
             let current = s.display(s.at.clone())
-            v.col("back", ui.Box { pad: ui.Insets.all(8.0) }) { mut v => let label = "Back to ${cut(mut v, current, s.side_w() - 110.0, font(12.5, ui.FACE_MEDIUM))}"; chip(s, mut v, "b", "arrow.uturn.left", label, false, .Home) }
+            v.col("back", ui.Box { pad: ui.Insets.all(8.0) }) { mut v => let label = "Back to ${cut(mut v, current, s.side_w() - 110.0, font(12.5, ui.FACE_MEDIUM))}"; chip(s, mut v, "b", "arrow.uturn.left", label, false, .Home, 28.0, true) }
         }
     }
 }
 
-fn heading(s: App, mut v: ui.View<Msg>, key: str, text: str) {
-    v.text(key, text, v.style(ui.Style { color: .Some(muted(s)), font: font(11.0, ui.FACE_SEMIBOLD), pad: ui.Insets { left: 8.0, top: 14.0, bottom: 5.0 } }))
+fn heading(mut v: ui.View<Msg>, key: str, text: str) {
+    v.text(key, text, v.style(ui.Style { color: .Some(on_color()), font: font(11.0, ui.FACE_SEMIBOLD), pad: ui.Insets { left: 8.0, top: 14.0, bottom: 5.0 } }))
 }
 
 /// How a search field looks.
@@ -511,27 +590,27 @@ fn search(s: App, mut v: ui.View<Msg>, w: f32) -> ui.FieldSpec {
 }
 
 fn problem(s: App, mut v: ui.View<Msg>, key: str, text: str) {
-    let st = v.style(ui.Style { bg: .Some(error_bg(s)), border: .Some(error_edge(s)), border_w: 1.0, radius: 7.0, pad: ui.Insets.xy(12.0, 9.0), fade_enter: true })
+    let st = v.style(ui.Style { bg: .Some(fill(s)), radius: 7.0, pad: ui.Insets.xy(12.0, 9.0), fade_enter: true })
     v.row(key, ui.Box { style: st, gap: 8.0 }) { mut v =>
-        icon(mut v, "i", "exclamationmark.triangle.fill", 11.5, tone_color(s, .Bad))
-        v.text("t", text, v.style(ui.Style { color: .Some(error_ink(s)), font: font(12.5, ui.FACE_REGULAR) }))
+        icon(mut v, "i", "exclamationmark.triangle.fill", 11.5, on_color())
+        v.text("t", text, v.style(ui.Style { color: .Some(on_color()), font: font(12.5, ui.FACE_REGULAR) }))
         v.describe_live_polite()
     }
 }
 
 /// What a cloud search couldn't read. One line, until the user opens the list.
 fn cloud_problems(s: App, mut v: ui.View<Msg>) {
-    let st = v.style(ui.Style { bg: .Some(error_bg(s)), border: .Some(error_edge(s)), border_w: 1.0, radius: 7.0, pad: ui.Insets { left: 12.0, top: 2.0, right: 4.0, bottom: 2.0 }, fade_enter: true })
+    let st = v.style(ui.Style { bg: .Some(fill(s)), radius: 7.0, pad: ui.Insets { left: 12.0, top: 2.0, right: 4.0, bottom: 2.0 }, fade_enter: true })
     let n = s.cloud_notes.len()
     v.col("e", ui.Box { style: st }) { mut v =>
         v.row("top", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-            icon(mut v, "i", "exclamationmark.triangle.fill", 11.5, tone_color(s, .Bad))
+            icon(mut v, "i", "exclamationmark.triangle.fill", 11.5, on_color())
             if n == 1 { cloud_problem(s, mut v, s.cloud_notes[0]) } else {
-                v.text("t", "$n problems in the cloud search", v.style(ui.Style { color: .Some(error_ink(s)), font: font(12.5, ui.FACE_REGULAR) }))
-                chip(s, mut v, "show", if s.cloud_open { "chevron.down" } else { "chevron.right" }, if s.cloud_open { "Hide" } else { "Show" }, false, .ShowCloudNotes, 22.0)
+                v.text("t", "$n problems in the cloud search", v.style(ui.Style { color: .Some(on_color()), font: font(12.5, ui.FACE_REGULAR) }))
+                chip(s, mut v, "show", if s.cloud_open { "chevron.down" } else { "chevron.right" }, if s.cloud_open { "Hide" } else { "Show" }, false, .ShowCloudNotes, 22.0, true)
             }
             v.spacer("s", .Fill, .Hug)
-            tool(s, mut v, "x", "xmark", "Close", soft(s), .CloseCloudNotes)
+            tool(s, mut v, "x", "xmark", "Close", on_color(), .CloseCloudNotes)
         }
         // More than five scroll, so the list of clusters keeps its room. A part of the next one shows.
         if n > 1 && s.cloud_open {
@@ -544,9 +623,9 @@ fn cloud_problems(s: App, mut v: ui.View<Msg>) {
 
 /// A click on the command copies it.
 fn cloud_problem(s: App, mut v: ui.View<Msg>, n: CloudNote) {
-    v.text("t", n.text, v.style(ui.Style { color: .Some(error_ink(s)), font: font(12.5, ui.FACE_REGULAR), pad: ui.Insets.xy(0.0, 3.0) }))
+    v.text("t", n.text, v.style(ui.Style { color: .Some(on_color()), font: font(12.5, ui.FACE_REGULAR), pad: ui.Insets.xy(0.0, 3.0) }))
     if n.cmd.is_empty() { return }
-    chip(s, mut v, "c", "doc.on.doc", n.cmd, false, .CopyCmd(n.cmd.clone()), 22.0)
+    chip(s, mut v, "c", "doc.on.doc", n.cmd, false, .CopyCmd(n.cmd.clone()), 22.0, true)
     v.describe_label("Copy ${n.cmd}")
 }
 
@@ -601,10 +680,11 @@ fn main_view(s: App, mut v: ui.View<Msg>) {
 }
 
 fn sidebar(s: App, mut v: ui.View<Msg>) {
-    let st = v.style(ui.Style { bg: .Some(panel(s)), clip_children: true })
+    let st = v.style(ui.Style { bg: .Some(side_bg(s)), clip_children: true })
     v.col("side", ui.Box { style: st, w: .Fixed(s.side_w()), h: .Fill }) { mut v =>
         // The window's own buttons reach a little into this column.
-        v.row("up", ui.Box { h: .Fixed(TOP_H), align: .Center, pad: ui.Insets { left: if std.os.windows() { 8.0 } else { 28.0 } } }) { mut v =>
+        let top = box_style(mut v, panel(s))
+        v.row("up", ui.Box { style: top, h: .Fixed(TOP_H), align: .Center, pad: ui.Insets { left: if std.os.windows() { 8.0 } else { 28.0 } } }) { mut v =>
             let bs = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(tint(s, 0.08)), radius: 6.0, pad: ui.Insets { left: 6.0, right: 10.0 } })
             v.row("back", ui.Box { style: bs, w: .Hug, h: .Fixed(27.0), gap: 3.0, align: .Center }) { mut v =>
                 icon(mut v, "i", "chevron.left", 10.5, soft(s))
@@ -613,14 +693,14 @@ fn sidebar(s: App, mut v: ui.View<Msg>) {
             v.on_click(.Home)
             v.describe_label("Back to all clusters")
         }
-        let hs = v.style(ui.Style { bg: .Some(tint(s, 0.05)), hover_bg: .Some(tint(s, 0.10)), pad: ui.Insets.xy(12.0, 0.0) })
+        let hs = v.style(ui.Style { bg: .Some(white_tint(0.16)), hover_bg: .Some(white_tint(0.26)), pad: ui.Insets.xy(12.0, 0.0) })
         let cluster_name = s.display(s.at.clone())
         v.row("cluster", ui.Box { style: hs, h: .Fixed(50.0), gap: 10.0, align: .Center }) { mut v =>
             badge(s, mut v, "b", cluster_name, 30.0, false)
             let name = cut(mut v, cluster_name, s.side_w() - 86.0, font(13.0, ui.FACE_SEMIBOLD))
-            v.text("t", name, text_style(mut v, ink(s), 13.0, ui.FACE_SEMIBOLD))
+            v.text("t", name, text_style(mut v, on_color(), 13.0, ui.FACE_SEMIBOLD))
             v.spacer("s", .Fill, .Hug)
-            icon(mut v, "c", "chevron.up.chevron.down", 9.5, muted(s))
+            icon(mut v, "c", "chevron.up.chevron.down", 9.5, on_color())
         }
         v.on_click(.OpenPal(.Contexts))
         on_menu(mut v, .PinMenu(s.at.clone()))
@@ -628,24 +708,24 @@ fn sidebar(s: App, mut v: ui.View<Msg>) {
         v.scroll("kinds", ui.Box { h: .Fill, gap: 1.0, pad: ui.Insets { left: 8.0, right: 8.0, top: 8.0, bottom: 16.0 } }) { mut v =>
             v.col("over", ui.Box {}) { mut v => nav(s, mut v, "chart.pie", "Overview", "", s.over, .Overview) }
             v.row("fold", ui.Box { h: .Fixed(29.0), align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
-                v.text("t", "Sections", text_style(mut v, muted(s), 11.0, ui.FACE_SEMIBOLD))
+                v.text("t", "Sections", text_style(mut v, on_color(), 11.0, ui.FACE_SEMIBOLD))
                 v.spacer("s", .Fill, .Hug)
-                tool(s, mut v, "fold_all", "chevron.up.2", "Collapse all sections", muted(s), .FoldAll(true))
-                tool(s, mut v, "unfold_all", "chevron.down.2", "Expand all sections", muted(s), .FoldAll(false))
+                tool(s, mut v, "fold_all", "chevron.up.2", "Collapse all sections", on_color(), .FoldAll(true))
+                tool(s, mut v, "unfold_all", "chevron.down.2", "Expand all sections", on_color(), .FoldAll(false))
             }
             if s.stars.len() > 0 {
-                v.row("stars", ui.Box { h: .Fixed(29.0), align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v => v.text("t", "Favorites", text_style(mut v, muted(s), 11.0, ui.FACE_SEMIBOLD)) }
+                v.row("stars", ui.Box { h: .Fixed(29.0), align: .Center, pad: ui.Insets.xy(8.0, 0.0) }) { mut v => v.text("t", "Favorites", text_style(mut v, on_color(), 11.0, ui.FACE_SEMIBOLD)) }
                 for i in 0..s.kinds.len() { if s.starred(i) { v.col_at("star", i, ui.Box {}) { mut v => entry(s, mut v, i) } } }
             }
             for n in 0..SECTIONS.len() {
                 let any = false
                 for k in s.kinds { if k.section == SECTIONS[n] { any = true; break } }
                 if !any { continue }
-                let hs = v.style(ui.Style { hover_bg: .Some(tint(s, 0.05)), radius: 5.0, pad: ui.Insets.xy(8.0, 0.0) })
+                let hs = v.style(ui.Style { hover_bg: .Some(white_tint(0.16)), radius: 5.0, pad: ui.Insets.xy(8.0, 0.0) })
                 v.row_at("sec", n, ui.Box { style: hs, h: .Fixed(29.0), align: .Center }) { mut v =>
-                    v.text("t", SECTIONS[n].label(), text_style(mut v, muted(s), 11.0, ui.FACE_SEMIBOLD))
+                    v.text("t", SECTIONS[n].label(), text_style(mut v, on_color(), 11.0, ui.FACE_SEMIBOLD))
                     v.spacer("s", .Fill, .Hug)
-                    icon(mut v, "c", if s.folded[n] { "chevron.right" } else { "chevron.down" }, 8.0, muted(s))
+                    icon(mut v, "c", if s.folded[n] { "chevron.right" } else { "chevron.down" }, 8.0, on_color())
                 }
                 v.on_click(.Fold(n))
                 v.describe(if s.folded[n] { 0 } else { ui.EXPANDED }, "")
@@ -902,31 +982,37 @@ fn table(s: App, mut v: ui.View<Msg>, w: f32) {
     v.list("rows", ui.Box { style: clip, h: .Fill }, at) { mut v =>
         let main = v.style(ui.Style { color: .Some(ink(s)), font: font(12.5, ui.FACE_MEDIUM), pad: ui.Insets.xy(6.0, 0.0) })
         let rest = v.style(ui.Style { color: .Some(soft(s)), font: f, pad: ui.Insets.xy(6.0, 0.0) })
+        let main_on = v.style(ui.Style { color: .Some(on_color()), font: font(12.5, ui.FACE_MEDIUM), pad: ui.Insets.xy(6.0, 0.0) })
+        let rest_on = v.style(ui.Style { color: .Some(on_color()), font: f, pad: ui.Insets.xy(6.0, 0.0) })
         let ready_clip = v.style(ui.Style { clip_children: true })
         for i in first..end {
             let r = s.shown[i]
             let on = !s.sel.is_empty() && s.rows[r].uid == s.sel
             let hot = s.rows[r].touched != 0 && s.mono < s.rows[r].touched + FLASH_NS
-            let bg = if on { tint(s, 0.13) } else if hot { tone_color(s, .Busy).with_alpha(0.16) } else { ui.Color.clear() }
-            let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(if on { tint(s, 0.16) } else { tint(s, 0.04) }), pad: ui.Insets.xy(12.0, 0.0) })
+            let bg = if on { fill(s) } else if hot { tone_color(s, .Busy).with_alpha(0.16) } else { ui.Color.clear() }
+            let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(if on { fill_hover(s) } else { row_hover(s) }), pad: ui.Insets.xy(12.0, 0.0) })
             v.row_ix(i, ui.Box { style: st, h: .Fixed(ROW_H), align: .Center }) { mut v =>
-                check(s, mut v, s.marks.len() > 0 && s.marked(s.rows[r].uid), false, "Mark ${s.rows[r].name}", .Mark(r))
+                check(s, mut v, s.marks.len() > 0 && s.marked(s.rows[r].uid), false, "Mark ${s.rows[r].name}", .Mark(r), on)
                 for pos in 0..s.order.len() {
                     let c = s.order[pos]
                     if c == NS_COL {
                         if ns_w <= 0.0 { continue }
                         let ns = cut(mut v, s.rows[r].ns, ns_w - 12.0, f)
-                        v.col_at("cell", c, ui.Box { w: .Fixed(ns_w) }) { mut v => v.text("c", ns, rest) }
+                        v.col_at("cell", c, ui.Box { w: .Fixed(ns_w) }) { mut v => v.text("c", ns, if on { rest_on } else { rest }) }
                         continue
                     }
                     if ws[c] <= 0.0 { continue }
                     let raw = cell(s.rows[r], c)
                     if s.cols[c].name == "Age" && s.rows[r].created > 0 { raw = age(s.rows[r].created, s.wall) }
-                    let text = cut(mut v, raw, ws[c] - 12.0, if c == 0 { font(12.5, ui.FACE_MEDIUM) } else { f })
                     let tone = if scans { level_tone(s.cols[c].name, raw) } else if s.cols[c].name == "Ready" { ready_tone(raw) } else if c == 0 { Tone.None } else { tone_of(raw) }
-                    let cs = if c == 0 { main } else if tone is .None { rest } else { v.style(ui.Style { color: .Some(tone_color(s, tone)), font: f, pad: ui.Insets.xy(6.0, 0.0) }) }
+                    // The findings of a scan are numbers under their level, which says enough.
+                    let shape = !scans && !(tone is .None)
+                    let text = cut(mut v, raw, ws[c] - 12.0 - if shape { MARK_W } else { 0.0 }, if c == 0 { font(12.5, ui.FACE_MEDIUM) } else { f })
+                    let cs = if c == 0 { if on { main_on } else { main } } else if on { rest_on } else if tone is .None { rest } else { v.style(ui.Style { color: .Some(tone_color(s, tone)), font: f, pad: ui.Insets.xy(6.0, 0.0) }) }
                     if pods && s.cols[c].name == "Ready" {
-                        v.col_at("cell", c, ui.Box { style: ready_clip, w: .Fixed(ws[c]) }) { mut v => bricks(s, mut v, raw, s.rows[r], cs, ws[c]) }
+                        v.col_at("cell", c, ui.Box { style: ready_clip, w: .Fixed(ws[c]) }) { mut v => bricks(s, mut v, raw, s.rows[r], cs, ws[c], on) }
+                    } else if shape {
+                        v.row_at("cell", c, ui.Box { w: .Fixed(ws[c]), align: .Center, pad: ui.Insets { left: 6.0 } }) { mut v => mark(mut v, "m", tone, if on { on_color() } else { tone_mark(s, tone) }); v.text("c", text, cs) }
                     } else {
                         v.col_at("cell", c, ui.Box { w: .Fixed(ws[c]) }) { mut v => v.text("c", text, cs) }
                     }
@@ -941,19 +1027,21 @@ fn table(s: App, mut v: ui.View<Msg>, w: f32) {
     v.on_input_masked(ui.InputMask.of(.Wheel)) { move e => match e.kind { .Wheel { dy, .. } => .Send(.Wheel(dy)), _ => .Pass } }
 }
 
-/// A tick box. `some` shows a dash, for a list with only part of it ticked.
-fn check(s: App, mut v: ui.View<Msg>, on: bool, some: bool, label: str, msg: Msg) {
-    let box = v.style(ui.Style { bg: .Some(if on || some { fill(s) } else { ui.Color.clear() }), border: .Some(if on || some { fill(s) } else { tint(s, 0.28) }), border_w: 1.0, radius: 3.5, hover_bg: .Some(if on || some { accent(s) } else { tint(s, 0.12) }) })
+/// A tick box. `some` shows a dash, for a list with only part of it ticked. `red` is for one on a chosen row.
+fn check(s: App, mut v: ui.View<Msg>, on: bool, some: bool, label: str, msg: Msg, red: bool = false) {
+    let full = if red { on_color() } else { fill(s) }
+    let sign = if red { fill(s) } else { on_color() }
+    let box = v.style(ui.Style { bg: .Some(if on || some { full } else { ui.Color.clear() }), border: .Some(if on || some || red { full } else { edge() }), border_w: 1.0, radius: 3.5, hover_bg: .Some(if red { if on { full } else { white_tint(0.26) } } else if on || some { fill_hover(s) } else { tint(s, 0.12) }) })
     v.col("check", ui.Box { w: .Fixed(CHECK_W), h: .Fixed(22.0), justify: .Center }) { mut v =>
-        v.col("b", ui.Box { style: box, w: .Fixed(14.0), h: .Fixed(14.0), align: .Center, justify: .Center }) { mut v => if on { icon(mut v, "i", "checkmark", 8.0, on_color()) } else if some { icon(mut v, "i", "minus", 8.0, on_color()) } }
+        v.col("b", ui.Box { style: box, w: .Fixed(14.0), h: .Fixed(14.0), align: .Center, justify: .Center }) { mut v => if on { icon(mut v, "i", "checkmark", 8.0, sign) } else if some { icon(mut v, "i", "minus", 8.0, sign) } }
     }
     v.on_click(msg.clone())
     v.describe_label(label)
 }
 
-/// One square per container, `1/2` being one ready and one not. Squares shrink to stay inside
+/// One square per container, `1/2` being a full one and a hollow one. Squares shrink to stay inside
 /// the column, or fall back to the text when they would be too small.
-fn bricks(s: App, mut v: ui.View<Msg>, ready: str, r: Row, plain: ui.StyleId, avail: f32) {
+fn bricks(s: App, mut v: ui.View<Msg>, ready: str, r: Row, plain: ui.StyleId, avail: f32, red: bool) {
     let f = ready.split("/")
     let have = std.num.parse_u64(f[0]) ?? 0
     let want = if f.len() == 2 { std.num.parse_u64(f[1]) ?? 0 } else { 0 }
@@ -973,27 +1061,29 @@ fn bricks(s: App, mut v: ui.View<Msg>, ready: str, r: Row, plain: ui.StyleId, av
     }
     v.row("b", ui.Box { gap, pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
         for i in 0..want {
-            let st = v.style(ui.Style { bg: .Some(if i < have { tone_color(s, .Ok) } else if done { muted(s) } else { tone_color(s, .Busy) }), radius: 2.0 })
+            let c = if red { on_color() } else if i < have { tone_mark(s, .Ok) } else if done { tone_mark(s, .Done) } else { tone_mark(s, .Bad) }
+            let st = v.style(ui.Style { bg: .Some(if i < have { c } else { ui.Color.clear() }), border: .Some(c), border_w: std.num.min(1.6, size / 4.0), radius: 1.5 })
             v.col_ix(i, ui.Box { style: st, w: .Fixed(size), h: .Fixed(size) }) { mut _v => () }
         }
     }
 }
 
-/// Freelens's colored bar. It turns orange while changes are allowed, so that can't be missed.
+/// The status bar.
 fn footer(s: App, mut v: ui.View<Msg>) {
-    let st = v.style(ui.Style { bg: .Some(if s.unlocked { footer_warn(s) } else { footer_ok(s) }), pad: ui.Insets.xy(14.0, 0.0) })
-    let small = text_style(mut v, on_color(), 11.5, ui.FACE_REGULAR)
+    let st = v.style(ui.Style { bg: .Some(footer_bg(s)), pad: ui.Insets.xy(14.0, 0.0) })
+    let c = footer_ink(s)
+    let small = text_style(mut v, c, 11.5, ui.FACE_REGULAR)
     v.row("foot", ui.Box { style: st, h: .Fixed(BAR_H), gap: 8.0, align: .Center }) { mut v =>
         let named = s.display(s.at.clone())
-        icon(mut v, "d", if s.error.is_empty() { "checkmark.circle.fill" } else { "exclamationmark.triangle.fill" }, 10.5, on_color())
+        icon(mut v, "d", if s.error.is_empty() { "checkmark.circle.fill" } else { "exclamationmark.triangle.fill" }, 10.5, c)
         v.text("ctx", if s.error.is_empty() { "Connected to $named" } else { "Trouble reaching $named" }, small)
         if s.loading && s.left > 0 { v.text("more", "${s.left} more to load", small) }
         if s.forwards.len() > 0 { v.text("open", "${s.forwards.len()} ${if s.forwards.len() == 1 { "port" } else { "ports" }} open", small) }
         if s.marks.len() > 0 { v.text("marks", "${s.marks.len()} marked", small) }
         v.spacer("s", .Fill, .Hug)
-        v.text("ver", "v$VERSION", text_style(mut v, on_color().with_alpha(0.78), 11.5, ui.FACE_TABULAR_MONO))
-        let lock = v.style(ui.Style { color: .Some(on_color()), bg: .Some(ui.Color.clear()), hover_bg: .Some(white_tint(0.14)), radius: 4.0, pad: ui.Insets.xy(7.0, 0.0), font: font(11.5, ui.FACE_MEDIUM) })
-        icon(mut v, "li", if s.unlocked { "lock.open.fill" } else { "lock.fill" }, 9.5, on_color())
+        v.text("ver", "v$VERSION", text_style(mut v, c, 11.5, ui.FACE_TABULAR_MONO))
+        let lock = v.style(ui.Style { color: .Some(c), bg: .Some(ui.Color.clear()), hover_bg: .Some(c.with_alpha(0.14)), radius: 4.0, pad: ui.Insets.xy(7.0, 0.0), font: font(11.5, ui.FACE_MEDIUM) })
+        icon(mut v, "li", if s.unlocked { "lock.open.fill" } else { "lock.fill" }, 9.5, c)
         v.button_box("lock", if s.unlocked { "Changes unlocked" } else { "Read-only" }, .Hug, .Fixed(20.0), lock, if s.unlocked { Msg.Lock } else { Msg.Ask(.Unlock) })
     }
 }
@@ -1027,9 +1117,9 @@ fn health_page(s: App, mut v: ui.View<Msg>, w: f32) {
         let f = font(12.5, ui.FACE_REGULAR)
         for n in 0..std.num.min(s.warns.len(), 30) {
             let r = s.warns[s.warns.len() - 1 - n].clone()
-            let card = v.style(ui.Style { bg: .Some(panel(s)), radius: 7.0, pad: ui.Insets.xy(12.0, 8.0) })
+            let card = v.style(ui.Style { bg: .Some(panel(s)), border: .Some(line(s)), border_w: 1.0, radius: 7.0, pad: ui.Insets.xy(12.0, 8.0) })
             v.row_at("warn", n, ui.Box { style: card, gap: 10.0 }) { mut v =>
-                icon(mut v, "i", "exclamationmark.triangle.fill", 11.5, tone_color(s, .Busy))
+                icon(mut v, "i", "exclamationmark.triangle.fill", 11.5, tone_mark(s, .Busy))
                 v.col("t", ui.Box { w: .Fixed(room - 52.0), gap: 2.0 }) { mut v =>
                     let top = cut(mut v, "${named(s.warn_cols, r.cells, "Reason")}  ${named(s.warn_cols, r.cells, "Object")}  ${r.ns}", room - 60.0, font(12.5, ui.FACE_MEDIUM))
                     v.text("a", top, text_style(mut v, ink(s), 12.5, ui.FACE_MEDIUM))
@@ -1045,19 +1135,18 @@ fn gauge(s: App, mut v: ui.View<Msg>, i: u64, w: f32) {
     let g: view Gauge = s.gauges[i]
     let k: view Kind = s.kinds[g.kind]
     let total = g.total()
-    let st = v.style(ui.Style { bg: .Some(panel(s)), hover_bg: .Some(raised(s)), radius: 9.0, pad: ui.Insets.xy(8.0, 14.0) })
+    let st = v.style(ui.Style { bg: .Some(panel(s)), hover_bg: .Some(row_hover(s)), border: .Some(line(s)), border_w: 1.0, radius: 9.0, pad: ui.Insets.xy(8.0, 14.0) })
     v.col_ix(i, ui.Box { style: st, w: .Fixed(w), gap: 9.0, align: .Center }) { mut v =>
         v.stack("ring", ui.Box { w: .Fixed(92.0), h: .Fixed(92.0) }) { mut v =>
             v.canvas_static("c", ui.Size { w: 92.0, h: 92.0 }) { mut c =>
                 let mid = ui.canvas.Pt.new(46.0, 46.0)
-                let turn: f32 = 6.2831853
-                c.arc(mid, 40.0, 0.0, turn, ui.canvas.StrokeStyle { width: 7.0, ink: tint(s, 0.10) })
+                c.arc(mid, 40.0, 0.0, TURN, ui.canvas.StrokeStyle { width: 7.0, ink: line(s) })
                 let from: f32 = -1.5707963
                 for t in TONES {
                     let n = g.counts[t.index()]
                     if n == 0 || total == 0 { continue }
-                    let to = from + turn * n.to_f32() / total.to_f32()
-                    c.arc(mid, 40.0, from, to, ui.canvas.StrokeStyle { width: 7.0, ink: if t is .None { muted(s) } else { tone_color(s, t) } })
+                    let to = from + TURN * n.to_f32() / total.to_f32()
+                    c.arc(mid, 40.0, from, to, ui.canvas.StrokeStyle { width: 7.0, ink: tone_mark(s, t) })
                     from = to
                 }
             }
@@ -1074,7 +1163,7 @@ fn gauge(s: App, mut v: ui.View<Msg>, i: u64, w: f32) {
             let n = g.counts[t.index()]
             // Two lines, so every card is as tall as the next.
             if n == 0 || shown == 2 { continue }
-            v.col_at("s", shown, ui.Box { w: .Hug }) { mut v => v.text("t", "$n ${lower(t.label())}", text_style(mut v, if t is .None { muted(s) } else { tone_color(s, t) }, 11.5, ui.FACE_REGULAR)) }
+            v.row_at("s", shown, ui.Box { w: .Hug, gap: 5.0, align: .Center }) { mut v => mark(mut v, "m", t, tone_mark(s, t)); v.text("t", "$n ${lower(t.label())}", text_style(mut v, if t is .None { muted(s) } else { tone_color(s, t) }, 11.5, ui.FACE_REGULAR)) }
             shown += 1
         }
         while shown < 2 { v.col_at("s", shown, ui.Box { w: .Hug }) { mut v => v.text("t", if shown == 0 && !g.error.is_empty() { "Not allowed" } else { " " }, text_style(mut v, muted(s), 11.5, ui.FACE_REGULAR)) }; shown += 1 }
@@ -1131,7 +1220,7 @@ fn drawer(s: App, mut v: ui.View<Msg>, w: f32) {
 
 fn tab(s: App, mut v: ui.View<Msg>, key: str, name: str, label: str, t: Tab) {
     let on = s.tab == t
-    let st = v.style(ui.Style { bg: .Some(if on { fill(s) } else { ui.Color.clear() }), hover_bg: .Some(if on { fill(s) } else { tint(s, 0.08) }), radius: 6.0, pad: ui.Insets { left: 7.0, right: 10.0 } })
+    let st = v.style(ui.Style { bg: .Some(if on { fill(s) } else { ui.Color.clear() }), hover_bg: .Some(if on { fill_hover(s) } else { tint(s, 0.08) }), radius: 6.0, pad: ui.Insets { left: 7.0, right: 10.0 } })
     v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed(28.0), gap: 4.0, align: .Center }) { mut v =>
         icon(mut v, "i", name, 11.0, if on { on_color() } else { soft(s) })
         v.text("t", label, text_style(mut v, if on { on_color() } else { soft(s) }, 12.5, ui.FACE_MEDIUM))
@@ -1167,7 +1256,10 @@ fn overview(s: App, mut v: ui.View<Msg>, i: u64, w: f32) {
             let card = v.style(ui.Style { bg: .Some(raised(s)), radius: 8.0, pad: ui.Insets.xy(11.0, 8.0), fade_enter: true })
             v.col_at("ev", e, ui.Box { style: card, gap: 2.0 }) { mut v =>
                 let top = text_style(mut v, if bad { tone_color(s, .Bad) } else { soft(s) }, 12.0, ui.FACE_MEDIUM)
-                v.text("r", if f.len() > 2 { "${f[2]}  ${f[0]}" } else { s.events[e].clone() }, top)
+                v.row("h", ui.Box { gap: 5.0, align: .Center }) { mut v =>
+                    if bad { mark(mut v, "m", .Bad, tone_mark(s, .Bad)) }
+                    v.text("r", if f.len() > 2 { "${f[2]}  ${f[0]}" } else { s.events[e].clone() }, top)
+                }
                 if f.len() > 3 { v.text("m", f[3], name) }
             }
         }
@@ -1190,16 +1282,22 @@ fn part(s: App, mut v: ui.View<Msg>, p: Part, w: f32) {
     for n in 0..p.facts.len() {
         let f: view Fact = p.facts[n]
         let clickable = f.act is .Some(_)
-        let color = if clickable && !(f.tone is .Bad | .Busy) { accent(s) } else if f.tone is .None { ink(s) } else { tone_color(s, f.tone) }
-        let val = v.style(ui.Style { color: .Some(color), font: if clickable { font(12.5, ui.FACE_MEDIUM) } else { kf } })
+        let color = if f.tone is .None { ink(s) } else { tone_color(s, f.tone) }
+        let val = v.style(ui.Style { color: .Some(color), font: kf })
         let key = cut(mut v, f.key, kw - 6.0, kf)
         let line = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(if clickable { tint(s, 0.10) } else { ui.Color.clear() }), radius: 5.0 })
         v.row_ix(n, ui.Box { style: line, gap: 12.0 }) { mut v =>
             v.text_box("k", key, .Fixed(kw), .Hug, dim)
             if clickable {
                 v.row("l", ui.Box { w: .Fixed(w - kw - 12.0), gap: 4.0, align: .Center }) { mut v =>
-                    v.text_box("v", f.value, .Fill, .Hug, val)
+                    if f.tone is .Bad | .Busy { mark(mut v, "m", f.tone, tone_mark(s, f.tone)) }
+                    link(s, mut v, "v", f.value, w - kw - 32.0 - if f.tone is .Bad | .Busy { MARK_W } else { 0.0 }, font(12.5, ui.FACE_MEDIUM))
                     icon(mut v, "go", "arrow.up.right", 9.5, accent(s))
+                }
+            } else if !(f.tone is .None) {
+                v.row("l", ui.Box { w: .Fixed(w - kw - 12.0), gap: 5.0, align: .Center }) { mut v =>
+                    mark(mut v, "m", f.tone, tone_mark(s, f.tone))
+                    v.text_box("v", f.value, .Fill, .Hug, val)
                 }
             } else {
                 v.text_box("v", f.value, .Fixed(w - kw - 12.0), .Hug, val)
@@ -1236,9 +1334,12 @@ fn kin(s: App, mut v: ui.View<Msg>, n: u64, w: f32) {
             let st = v.style(ui.Style { bg: .Some(ui.Color.clear()), hover_bg: .Some(tint(s, 0.07)), radius: 5.0 })
             v.row_ix(r, ui.Box { style: st, h: .Fixed(25.0), align: .Center }) { mut v =>
                 let name = cut(mut v, label, w - 190.0, f)
-                v.text_box("n", name, .Fixed(w - 180.0), .Hug, text_style(mut v, accent(s), 12.5, ui.FACE_REGULAR))
-                let state = cut(mut v, word, 116.0, f)
-                v.text_box("s", state, .Fixed(122.0), .Hug, text_style(mut v, tone_color(s, tone), 12.5, ui.FACE_REGULAR))
+                link(s, mut v, "n", name, w - 180.0, f)
+                v.row("s", ui.Box { w: .Fixed(122.0), gap: 5.0, align: .Center }) { mut v =>
+                    if !(tone is .None) { mark(mut v, "m", tone, tone_mark(s, tone)) }
+                    let state = cut(mut v, word, 102.0, f)
+                    v.text("t", state, text_style(mut v, tone_color(s, tone), 12.5, ui.FACE_REGULAR))
+                }
                 v.text("a", age(row.created, s.wall), text_style(mut v, muted(s), 12.5, ui.FACE_REGULAR))
             }
             v.on_click(.Jump(Ref { kind: k.kind.clone(), ns: row.ns.clone(), name: row.name.clone() }))
@@ -1261,7 +1362,7 @@ fn charts(s: App, mut v: ui.View<Msg>, w: f32) {
 
 fn chart(s: App, mut v: ui.View<Msg>, i: u64, w: f32) {
     let c: view Chart = s.charts[i]
-    let st = v.style(ui.Style { bg: .Some(if s.over { panel(s) } else { raised(s) }), radius: 8.0, pad: ui.Insets.xy(10.0, 9.0) })
+    let st = v.style(ui.Style { bg: .Some(panel(s)), border: .Some(line(s)), border_w: 1.0, radius: 8.0, pad: ui.Insets.xy(10.0, 9.0) })
     let top: f32 = 0.0
     for p in c.points { top = std.num.max(top, p) }
     let last = if c.points.len() > 0 { c.points[c.points.len() - 1] } else { 0.0 }
@@ -1274,6 +1375,7 @@ fn chart(s: App, mut v: ui.View<Msg>, i: u64, w: f32) {
         v.text("n", cut(mut v, now, w - 20.0, font(14.0, ui.FACE_SEMIBOLD)), text_style(mut v, ink(s), 14.0, ui.FACE_SEMIBOLD))
         let cw = w - 20.0
         let points = c.points.clone()
+        let tone = if c.unit is .Memory { ink(s) } else { accent(s) }
         v.canvas_static("c", ui.Size { w: cw, h: CHART_H }) { mut x =>
             x.line(ui.canvas.Pt.new(0.0, CHART_H - 0.5), ui.canvas.Pt.new(cw, CHART_H - 0.5), ui.canvas.StrokeStyle { width: 1.0, ink: tint(s, 0.16) })
             if points.len() < 2 || top <= 0.0 { return }
@@ -1282,10 +1384,10 @@ fn chart(s: App, mut v: ui.View<Msg>, i: u64, w: f32) {
             for n in 1..points.len() {
                 let a = ui.canvas.Pt.new((n - 1).to_f32() * step, CHART_H - 1.0 - high * points[n - 1] / top)
                 let b = ui.canvas.Pt.new(n.to_f32() * step, CHART_H - 1.0 - high * points[n] / top)
-                let area = accent(s).with_alpha(0.16)
+                let area = tone.with_alpha(0.16)
                 x.tri_solid(a, b, ui.canvas.Pt.new(b.x, CHART_H - 1.0), area, 0)
                 x.tri_solid(a, ui.canvas.Pt.new(b.x, CHART_H - 1.0), ui.canvas.Pt.new(a.x, CHART_H - 1.0), area, 0)
-                x.line(a, b, ui.canvas.StrokeStyle { width: 1.6, ink: accent(s) })
+                x.line(a, b, ui.canvas.StrokeStyle { width: 1.6, ink: tone })
             }
         }
         v.text("s", cut(mut v, if top > 0.0 { "up to ${c.unit.show(top)}, ${c.span}" } else { c.span.clone() }, w - 20.0, font(11.0, ui.FACE_REGULAR)), text_style(mut v, muted(s), 11.0, ui.FACE_REGULAR))
@@ -1307,7 +1409,7 @@ fn text_pane(s: App, mut v: ui.View<Msg>) {
     let at = ui.ListAt { first, end, anchor: first, top: first.to_f32() * LINE_H - s.text.y, sticky: .None, count: n }
     v.list("text", ui.Box { style: clip, h: .Fill }, at) { mut v =>
         let plain = text_style(mut v, soft(s), TEXT_PT, ui.FACE_MONO)
-        let key = text_style(mut v, tone_color(s, .Done), TEXT_PT, ui.FACE_MONO)
+        let key = text_style(mut v, key_color(s), TEXT_PT, ui.FACE_MONO)
         for i in first..end {
             let p = s.text.rows[i]
             let whole: view str = s.text.lines[p.line]
@@ -1389,7 +1491,7 @@ fn ctx_menu(s: App, mut v: ui.View<Msg>) {
 fn scrim(s: App, mut v: ui.View<Msg>, key: str, top: f32, body: |mut ui.View<Msg>| -> ()) {
     let back = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(scrim_back(s)), fade_enter: true, fade_exit: true })
     let card = v.style(ui.Style {
-        overlay: true, bg: .Some(if s.light { panel(s) } else { raised(s) }), border: .Some(tint(s, 0.10)), border_w: 1.0, radius: 14.0, clip_children: true, fade_enter: true, fade_exit: true
+        overlay: true, bg: .Some(if s.light { panel(s) } else { raised(s) }), border: .Some(line(s)), border_w: 1.0, radius: 14.0, clip_children: true, fade_enter: true, fade_exit: true
         enter_dy: -10.0, shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.5, transition: .Curve(motion.SWIFT.enter)
     })
     v.stack(key, ui.Box { h: .Fill }) { mut v =>
@@ -1421,16 +1523,18 @@ fn palette(s: App, mut v: ui.View<Msg>) {
         v.col("hits", ui.Box { pad: ui.Insets.all(6.0) }) { mut v =>
             let dim = text_style(mut v, muted(s), 12.0, ui.FACE_REGULAR)
             let name = text_style(mut v, ink(s), 13.5, ui.FACE_REGULAR)
+            let dim_on = text_style(mut v, on_color(), 12.0, ui.FACE_REGULAR)
+            let name_on = text_style(mut v, on_color(), 13.5, ui.FACE_REGULAR)
             if s.hits.len() == 0 { v.row("none", ui.Box { h: .Fixed(34.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v => v.text("t", "Nothing matches", dim) } }
             for i in first..end {
                 let on = i == s.pal_sel
-                let st = v.style(ui.Style { bg: .Some(if on { tint(s, 0.16) } else { ui.Color.clear() }), hover_bg: .Some(if on { tint(s, 0.18) } else { tint(s, 0.05) }), radius: 8.0, pad: ui.Insets.xy(12.0, 0.0) })
+                let st = v.style(ui.Style { bg: .Some(if on { fill(s) } else { ui.Color.clear() }), hover_bg: .Some(if on { fill_hover(s) } else { row_hover(s) }), radius: 8.0, pad: ui.Insets.xy(12.0, 0.0) })
                 v.row_ix(i - first, ui.Box { style: st, h: .Fixed(34.0), align: .Center, gap: 10.0 }) { mut v =>
                     let label = cut(mut v, s.hits[i].label, 340.0, font(13.5, ui.FACE_REGULAR))
                     let side = cut(mut v, key_names(s.hits[i].hint), 150.0, font(12.0, ui.FACE_REGULAR))
-                    v.text("l", label, name)
+                    v.text("l", label, if on { name_on } else { name })
                     v.spacer("s", .Fill, .Hug)
-                    v.text("h", side, dim)
+                    v.text("h", side, if on { dim_on } else { dim })
                 }
                 v.on_click(.PalRun(i))
                 v.describe_label(s.hits[i].label)
@@ -1483,9 +1587,9 @@ fn ask(s: App, mut v: ui.View<Msg>) {
 fn toast(s: App, mut v: ui.View<Msg>) {
     v.col("toast", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 44.0 } }) { mut v =>
         let st = v.style(ui.Style {
-            bg: .Some(if s.toast_bad { toast_bad_bg(s) } else { raised(s) }), border: .Some(if s.toast_bad { error_edge(s) } else { tint(s, 0.10) }), border_w: 1.0, color: .Some(ink(s)), radius: 10.0, pad: ui.Insets.xy(15.0, 9.0)
+            bg: .Some(if s.toast_bad { fill(s) } else { raised(s) }), border: .Some(if s.toast_bad { fill(s) } else { line(s) }), border_w: 1.0, radius: 10.0, pad: ui.Insets.xy(15.0, 9.0)
             font: font(12.5, ui.FACE_MEDIUM), fade_enter: true, fade_exit: true, enter_dy: 12.0, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.4
         })
-        v.row("b", ui.Box { style: st, w: .Hug }) { mut v => v.text("t", s.toast, v.style(ui.Style { color: .Some(ink(s)), font: font(12.5, ui.FACE_MEDIUM) })); v.describe_live_polite() }
+        v.row("b", ui.Box { style: st, w: .Hug }) { mut v => v.text("t", s.toast, v.style(ui.Style { color: .Some(if s.toast_bad { on_color() } else { ink(s) }), font: font(12.5, ui.FACE_MEDIUM) })); v.describe_live_polite() }
     }
 }

@@ -238,6 +238,24 @@ test "the theme button sits centered under the window buttons, clear of the side
     assert l.x >= t.x + t.w && l.x + l.w <= 1280.0
 }
 
+test "a pinned badge shows the name of its cluster beside it" {
+    let s = ready()
+    s.pins = [at("a"), at("b")]
+    let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
+    show(mut w, mut s)
+    let pin = main_id(ui.key("root")).child("rail").child("pins").index(1)
+    let (x, y) = middle(w, pin)
+    w.input_with(mut s, ui.Input.Move { x, y }, draw, on_msg)
+    show(mut w, mut s)
+    assert s.pin_name == s.display(at("b"))
+    let .Some(i) = w.slab.shown.find(ui.key("root").child("pin_name").child("r").child("b")) else { assert false; return }
+    let r = w.slab.shown.presented[i]
+    assert r.x >= RAIL_W && std.f32.abs(r.y + r.h / 2.0 - y) < 1.5
+    w.input_with(mut s, ui.Input.Move { x: 700.0, y: 400.0 }, draw, on_msg)
+    show(mut w, mut s)
+    assert w.slab.shown.find(ui.key("root").child("pin_name")) is .None
+}
+
 test "the details overview scrolls with the wheel" {
     let s = ready()
     s.update(.Row(0))
@@ -257,9 +275,33 @@ test "the details overview scrolls with the wheel" {
 test "the light theme swaps the surfaces and ink" {
     let dark = App {}
     let light = App { light: true }
-    assert canvas(dark).r < 0.2 && ink(dark).r > 0.9
-    assert canvas(light).r > 0.9 && ink(light).r < 0.2
+    assert canvas(dark).r < 0.2 && ink(dark).r > 0.8
+    assert canvas(light).r > 0.8 && ink(light).r < 0.2
     assert panel(light).r > panel(dark).r && soft(light).r < soft(dark).r
+}
+
+/// The luminance of a color, whose parts are linear already.
+fn luminance(c: ui.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+/// The WCAG contrast of `a` on `b`.
+fn contrast(a: ui.Color, b: ui.Color) -> f32 {
+    let (x, y) = (luminance(a) + 0.05, luminance(b) + 0.05)
+    std.num.max(x, y) / std.num.min(x, y)
+}
+
+test "text can be read on every surface in both themes" {
+    assert contrast(rgb(0xffffff), rgb(0x000000)) > 20.9
+    for s in [App {}, App { light: true }] {
+        for bg in [canvas(s), panel(s), raised(s), bar_bg(s), row_hover(s), warn_bg(s)] {
+            for c in [ink(s), soft(s), muted(s), accent(s), key_color(s)] { assert contrast(c, bg) >= 4.5 }
+            for t in TONES { assert contrast(tone_color(s, t), bg) >= 4.5 }
+        }
+        for bg in [fill(s), fill_hover(s), side_bg(s), side_key(s), rail_bg(s), tip_bg(s)] { assert contrast(on_color(), bg) >= 4.5 }
+        for c in BADGES { assert contrast(on_color(), rgb(c)) >= 4.5 }
+        for o in [App { light: s.light }, App { light: s.light, unlocked: true }] { assert contrast(footer_ink(o), footer_bg(o)) >= 4.5 }
+        // A short line for a state nobody knows may be faint.
+        for t in TONES { if !(t is .None) { assert contrast(tone_mark(s, t), panel(s)) >= 3.0 } }
+        for bg in [canvas(s), panel(s)] { assert contrast(edge(), bg) >= 3.0 }
+    }
 }
 
 test "focusing the filter tells the app, so its placeholder can go" {
