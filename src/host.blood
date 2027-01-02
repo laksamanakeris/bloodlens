@@ -138,6 +138,8 @@ pub fn win_glyph(name: str) -> str {
         "arrow.down.right.and.arrow.up.left" => "\u{E73F}"
         "arrow.uturn.left" => "\u{E7A7}"
         "info.circle" => "\u{E946}"
+        "link" => "\u{E71B}"
+        "rectangle.split.2x2" => "\u{E8A9}"
         "sun.max" => "\u{E706}"
         "moon" => "\u{E708}"
         "chevron.up.2" => "\u{E70E}"

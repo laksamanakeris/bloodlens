@@ -575,7 +575,7 @@ test "the go to bottom button jumps a log to its latest line" {
     show(mut w, mut s)
     assert !s.docks[n].text.follow
     click(mut w, mut s, body.child("tools").child("bottom"))
-    assert s.docks[n].text.follow && s.docks[n].text.y == s.docks[n].text.most(s.log_h())
+    assert s.docks[n].text.follow && s.docks[n].text.y == s.docks[n].text.most(s.log_h(n))
 }
 
 test "the footer shows the version on both pages" {

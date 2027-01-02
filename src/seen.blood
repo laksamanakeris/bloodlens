@@ -1,0 +1,278 @@
+/// Tabs that hold the details or the YAML of an object, several objects side by side, and one log of
+/// several pods.
+namespace bloodlens
+
+/// One object in a tab of its own. It stays there while the list goes on to other objects.
+pub struct Seen {
+    /// The watch that keeps its row up to date, and the request for the rest of it, or 0.
+    id: u64
+    get: u64 = 0
+    /// It changed while that request was under way.
+    stale: bool = false
+    gone: bool = false
+    kind: Kind
+    cols: Vec<Col> = []
+    row: Row = Row {}
+    details: Details = Details {}
+}
+
+/// Objects that one tab compares, and pods whose logs it joins.
+const SEEN_MAX: u64 = 6
+const JOIN_MAX: u64 = 10
+
+/// A pod's name without the part that all pods of its ReplicaSet share: `web-5d8f7c9b6-x2k4p` as
+/// `web-x2k4p`.
+pub fn short_pod(name: str) -> str {
+    let f = name.split("-")
+    let n = f.len()
+    if n < 3 { return name.clone() }
+    let hash = f[n - 2]
+    let b: [u8] = hash
+    if f[n - 1].len() != 5 || hash.len() < 8 || hash.len() > 10 || b.find_index({ c => c >= '0' && c <= '9' }) is .None { return name.clone() }
+    let out = ""
+    for i in 0..n { if i != n - 2 { if !out.is_empty() { out.push("-") }; out.push(f[i]) } }
+    out
+}
+
+fn title_of(names: Vec<str>) -> str { if names.len() == 1 { names[0].clone() } else { "${short_pod(names[0])} and ${names.len() - 1} more" } }
+
+/// Opens the details of these rows in one tab.
+pub fn App.open_info(mut s: App, at: Vec<u64>) {
+    let k = s.current_kind()
+    if at.len() == 0 || k.is_own() { return }
+    if at.len() > SEEN_MAX { s.say("Comparing the first $SEEN_MAX of ${at.len()}", false) }
+    // The same object again brings its tab back.
+    if at.len() == 1 {
+        let old = s.docks.find_index({ d => d.seen.len() == 1 && d.seen[0].row.uid == s.rows[at[0]].uid && !d.seen[0].gone })
+        if old is .Some(n) { s.front(n); return }
+    }
+    let seen: Vec<Seen> = []
+    let names: Vec<str> = []
+    for n in 0..std.num.min(at.len(), SEEN_MAX) {
+        let row = s.rows[at[n]].clone()
+        let id = s.id()
+        s.out.push(.Watch { id, path: "${k.path(row.ns, "")}?fieldSelector=${url_escape("metadata.name=${row.name}")}" })
+        names.push(row.name.clone())
+        seen.push(Seen { id, kind: k.clone(), cols: s.cols.clone(), row: move row })
+    }
+    let many = seen.len()
+    let id = s.id()
+    s.dock_add(Dock { id, kind: .Info, title: title_of(names), seen: move seen })
+    let i = s.docks.len() - 1
+    for n in 0..many { s.ask_seen(i, n) }
+}
+
+/// Opens the YAML of row `i` in a tab. The values of a Secret stay hidden there.
+pub fn App.open_yaml(mut s: App, i: u64) {
+    let k = s.current_kind()
+    if k.is_own() { return }
+    let (ns, name) = (s.rows[i].ns.clone(), s.rows[i].name.clone())
+    let path = k.path(ns, name)
+    if s.docks.find_index({ d => d.kind is .Yaml && d.path == path }) is .Some(n) { s.front(n); s.read_yaml(n); return }
+    let id = s.id()
+    s.dock_add(Dock { id, kind: .Yaml, title: name.clone(), path, secret: k.group.is_empty() && k.resource == "secrets", text: Text { across: s.log_across(s.tab_w(s.dock)) } })
+    s.read_yaml(s.docks.len() - 1)
+}
+
+fn App.read_yaml(mut s: App, i: u64) {
+    if s.docks[i].busy != 0 { return }
+    let id = s.id()
+    s.docks[i].busy = id
+    s.docks[i].error = ""
+    s.out.push(.Get { id, path: s.docks[i].path.clone(), accept: YAML_ACCEPT })
+}
+
+fn Dock.take_yaml(mut d: Dock, body: str) {
+    let y = d.text.y
+    let text = strip_managed(body)
+    if d.secret { text = mask_secret(text) }
+    d.text.lines.clear(); d.text.rows.clear(); d.heads.clear()
+    d.sel_from = .None; d.sel_caret = Spot { line: 0, at: 0 }; d.sel_held = false
+    for l in text.lines() { d.text.push(clean_line(l)); d.heads.push(yaml_key(l)) }
+    d.text.y = y
+}
+
+/// Opens one log of several pods, in order of time.
+pub fn App.open_logs_of(mut s: App, pods: Vec<(str, str)>) {
+    if pods.len() == 0 { return }
+    if pods.len() > JOIN_MAX { s.say("Joining the logs of the first $JOIN_MAX of ${pods.len()} pods", false) }
+    let todo: Vec<(str, str)> = []
+    let names: Vec<str> = []
+    for n in 0..std.num.min(pods.len(), JOIN_MAX) { todo.push(pods[n].clone()); names.push(pods[n].1.clone()) }
+    let id = s.id()
+    s.dock_add(Dock { id, kind: .Log, title: title_of(names), seek: .Pods, mains: true, todo: move todo, text: Text { follow: true, across: s.log_across(s.tab_w(s.dock)) } })
+    s.next_pod(s.docks.len() - 1)
+}
+
+/// Asks for the next pod of a joined log, or begins to read once all are known.
+fn App.next_pod(mut s: App, i: u64) {
+    if s.docks[i].todo.len() == 0 {
+        s.docks[i].seek = .Done
+        if s.docks[i].pods.len() == 0 { s.docks[i].error = "These pods are gone." }
+        s.feed(i)
+        return
+    }
+    let (ns, name) = s.docks[i].todo[0].clone()
+    s.docks[i].todo.drop_front(1)
+    let id = s.id()
+    s.docks[i].busy = id
+    s.out.push(.Get { id, path: "/api/v1/namespaces/${url_escape(ns)}/pods/${url_escape(name)}", accept: "application/json" })
+}
+
+// Keeping the objects up to date ------------------------------------------------------------------
+
+fn App.ask_seen(mut s: App, i: u64, n: u64) {
+    if s.docks[i].seen[n].get != 0 { s.docks[i].seen[n].stale = true; return }
+    let id = s.id()
+    s.docks[i].seen[n].stale = false
+    s.docks[i].seen[n].get = id
+    s.out.push(.Get { id, path: s.docks[i].seen[n].kind.path(s.docks[i].seen[n].row.ns, s.docks[i].seen[n].row.name), accept: "application/json" })
+}
+
+/// The tab and the place in it of a watch or a request.
+fn App.seen_at(s: App, id: u64) -> Option<(u64, u64)> {
+    if id == 0 { return .None }
+    for i in 0..s.docks.len() { for n in 0..s.docks[i].seen.len() { if s.docks[i].seen[n].id == id || s.docks[i].seen[n].get == id { return .Some((i, n)) } } }
+    .None
+}
+
+/// The list that a watch starts with: the one object, or none when it is gone.
+fn App.seen_page(mut s: App, id: u64, cols: Vec<Col>, rows: Vec<Row>, first: bool) -> bool {
+    let .Some((i, n)) = s.seen_at(id) else { return false }
+    if first { s.docks[i].seen[n].cols = cols.clone(); s.docks[i].seen[n].gone = rows.len() == 0 }
+    s.seen_rows(id, .Added, rows)
+}
+
+fn App.seen_rows(mut s: App, id: u64, verb: Verb, rows: Vec<Row>) -> bool {
+    let .Some((i, n)) = s.seen_at(id) else { return false }
+    for r in rows {
+        if verb is .Deleted { s.docks[i].seen[n].gone = true; continue }
+        s.docks[i].seen[n].gone = false
+        s.docks[i].seen[n].row = r.clone()
+        s.ask_seen(i, n)
+    }
+    true
+}
+
+fn App.seen_doc(mut s: App, id: u64, body: str) -> bool {
+    let .Some((i, n)) = s.seen_at(id) else { return false }
+    s.docks[i].seen[n].get = 0
+    s.docks[i].seen[n].details = parse_details(body, s.docks[i].seen[n].kind, false)
+    if s.docks[i].seen[n].stale { s.ask_seen(i, n) }
+    true
+}
+
+// Comparing ----------------------------------------------------------------------------------------
+
+/// One line of a comparison: a cell for each object.
+pub struct Line { name: str, cells: Vec<(str, Tone)>, differs: bool = false }
+
+/// What the table says about an object, with its CPU and memory now.
+fn App.seen_facts(s: App, x: Seen) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for c in 0..std.num.min(x.cols.len(), x.row.cells.len()) {
+        let name = x.cols[c].name.clone()
+        if name == "CPU" || name == "Memory" || (c == 0 && x.row.cells[c] == x.row.name) { continue }
+        let text = if name == "Age" && x.row.created > 0 { age(x.row.created, s.wall) } else { x.row.cells[c].clone() }
+        if text.is_empty() || text == "<none>" { continue }
+        out.push((name, text))
+    }
+    if s.seen_use(x) is .Some(u) { out.push(("CPU", show_cpu(u.0))); out.push(("Memory", show_mem(u.1))) }
+    out
+}
+
+fn App.seen_use(s: App, x: Seen) -> Option<(f32, f32)> {
+    if x.gone || !x.kind.group.is_empty() { return .None }
+    if x.kind.resource == "pods" { s.pod_use.last("${x.row.ns}/${x.row.name}") } else if x.kind.resource == "nodes" { s.node_use.last("/${x.row.name}") } else { .None }
+}
+
+fn fact_tone(name: str, value: str) -> Tone { if name == "Ready" { ready_tone(value) } else if name == "Status" { tone_of(value) } else { .None } }
+
+/// Every fact that any of the objects has, in the order they come.
+pub fn App.compare(s: App, d: Dock) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let at: Map<str, u64> = Map.new()
+    for n in 0..d.seen.len() {
+        let all: Vec<(str, str, Tone)> = []
+        for f in s.seen_facts(d.seen[n]) { all.push((f.0.clone(), f.1.clone(), fact_tone(f.0, f.1))) }
+        for p in d.seen[n].details.parts { for f in p.facts { all.push((if p.title == "Points to" { f.key.clone() } else { "${p.title}: ${f.key}" }, f.value.clone(), f.tone)) } }
+        for f in all {
+            let i = at.lookup_str(f.0) ?? out.len()
+            if i == out.len() {
+                let cells: Vec<(str, Tone)> = []
+                for _ in d.seen { cells.push(("", Tone.None)) }
+                at.insert(f.0.clone(), i)
+                out.push(Line { name: f.0.clone(), cells: move cells })
+            }
+            // A mount or a port comes several times.
+            let had = out[i].cells[n].0.clone()
+            out[i].cells[n] = (if had.is_empty() { f.1.clone() } else { "$had, ${f.1}" }, f.2)
+        }
+    }
+    for i in 0..out.len() {
+        let differs = out[i].cells.find_index({ c => c.0 != out[i].cells[0].0 }) is .Some(_)
+        out[i].differs = differs
+    }
+    out
+}
+
+// Several panes ------------------------------------------------------------------------------------
+
+pub const PANES_MAX: u64 = 4
+
+/// The next tab that no pane shows, when there is room for one more pane.
+pub fn App.next_pane(s: App) -> Option<u64> {
+    if s.split.len() < 2 || s.split.len() >= PANES_MAX { return .None }
+    for k in 1..s.docks.len() {
+        let i = (s.dock + k) % s.docks.len()
+        if s.split.find_index({ x => x == s.docks[i].id }) is .None { return .Some(i) }
+    }
+    .None
+}
+
+/// Whether two logs show beside each other.
+pub fn App.two_logs(s: App) -> bool {
+    let n: u64 = 0
+    if s.split.len() > 1 { for p in s.panes() { if s.docks[p.0].kind is .Log { n += 1 } } }
+    n > 1
+}
+
+fn App.unpane(mut s: App, id: u64) {
+    if s.split.len() < 2 { return }
+    s.split.retain({ x => x != id })
+    if s.docks[s.dock].id == id { if s.docks.find_index({ d => d.id == s.split[0] }) is .Some(n) { s.dock = n } }
+    if s.split.len() < 2 { s.split.clear() }
+    s.focus = .Clear
+    s.dock_fit()
+}
+
+/// The time of the line at the top of a log.
+fn Dock.top_stamp(d: Dock) -> str {
+    let row = (d.text.y / LINE_H + 0.5).to_u64()
+    if row >= d.text.rows.len() { return "" }
+    let line = d.text.rows[row].line
+    if line < d.at.len() { d.lines[d.at[line]].stamp.clone() } else { "" }
+}
+
+/// Brings the logs beside tab `i` to the same moment. They follow new lines, or stop, as one.
+fn App.scroll_together(mut s: App, i: u64) {
+    if !s.same || !(s.docks[i].kind is .Log) || !s.two_logs() { return }
+    let follow = s.docks[i].text.follow
+    let want = s.docks[i].top_stamp()
+    for p in s.panes() {
+        let j = p.0
+        if j == i || !(s.docks[j].kind is .Log) { continue }
+        let h = s.log_h(j)
+        s.docks[j].text.follow = follow
+        if follow { s.docks[j].missed = 0 }
+        else if !want.is_empty() {
+            let row = s.docks[j].text.rows.len()
+            for n in 0..s.docks[j].text.rows.len() {
+                let line = s.docks[j].text.rows[n].line
+                if line < s.docks[j].at.len() { if s.docks[j].lines[s.docks[j].at[line]].stamp >= want { row = n; break } }
+            }
+            s.docks[j].text.y = row.to_f32() * LINE_H
+        }
+        s.docks[j].text.settle(h)
+    }
+}

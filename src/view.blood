@@ -183,6 +183,8 @@ fn keys(s: App, mut v: ui.View<Msg>) {
     v.key(.Char { ch: 't' }, cmd, .Ask(.Terminal))
     v.key(.Char { ch: 'j' }, cmd, .Dock(.Fold))
     v.key(.Char { ch: 'd' }, cmd, .Dock(.Split))
+    v.key(.Char { ch: 'd' }, ui.Mods { cmd: true, shift: true }, .Dock(.AddPane))
+    v.key(.Char { ch: 'p' }, cmd, if s.marks.len() > 1 { .Compare } else { .Keep })
     if std.os.windows() {
         // A terminal keeps plain Ctrl for its program, so these work from inside one.
         let both = ui.Mods { cmd: true, shift: true }
@@ -799,7 +801,8 @@ pub fn main_id(root: ui.Id) -> ui.Id { root.child("whole").child("main") }
 pub fn page_id(root: ui.Id) -> ui.Id { main_id(root).child("right").child("page") }
 pub fn filter_id(root: ui.Id) -> ui.Id { page_id(root).child("head").child("top").child("filter") }
 /// The terminal or the editor of one tab.
-pub fn pane_id(root: ui.Id, d: Dock) -> ui.Id { page_id(root).child("dock").child("panes").child("body").index(d.id).child(if d.kind is .Edit { "edit" } else { "term" }) }
+/// `row` is for two rows of panes.
+pub fn pane_id(root: ui.Id, d: Dock, row: Option<u64> = .None) -> ui.Id { let all = page_id(root).child("dock").child("panes"); (if row is .Some(r) { all.index(r) } else { all }).child("body").index(d.id).child(if d.kind is .Edit { "edit" } else { "term" }) }
 
 /// The column with the strip and the sidebar.
 pub fn side_id(root: ui.Id) -> ui.Id { main_id(root).child("left").child("cols") }
@@ -856,20 +859,23 @@ fn belt(s: App, mut v: ui.View<Msg>, free: f32) {
     let all = deeds(k)
     if s.marks.len() > 1 { all.retain({ d => d.is_bulk() }) }
     let words = free >= 620.0
-    let logs = !many && k.has_pods()
+    let logs = if many { s.marks.len() > 1 && s.has_logs() } else { k.has_pods() }
+    let compare = s.marks.len() > 1 && !k.is_own()
     let yaml = !many && k.group != "local" && k.resource != "charts"
     // The lock, the two lines, the last button and the edges.
     let left = free - 24.0 - 100.0
     if many { left -= 130.0 }
     if logs { left -= if words { 78.0 } else { 34.0 } }
     if yaml { left -= if words { 82.0 } else { 34.0 } }
+    if compare { left -= if words { 105.0 } else { 34.0 } }
     let few = std.num.min(all.len(), (std.num.max(left, 0.0) / 34.0).to_u64())
     v.col("belt", ui.Box { w: .Fixed(free), h: .Fill, align: .Center }) { mut v =>
         v.spacer("y", .Fixed(1.0), .Fixed(s.h - BAR_H - s.dock_h() - BELT_H - BELT_GAP))
         let st = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(fill(s)), radius: 9.0, pad: ui.Insets.xy(6.0, 0.0), shadow_blur: 18.0, shadow_dy: 5.0, shadow_alpha: 0.35 })
         v.row("b", ui.Box { style: st, w: .Hug, h: .Fixed(BELT_H), gap: 2.0, align: .Center }) { mut v =>
             if many { v.text("n", "${s.marks.len()} marked", v.style(ui.Style { color: .Some(on_color()), font: font(12.5, ui.FACE_SEMIBOLD), pad: ui.Insets.xy(8.0, 0.0) })) }
-            if logs { belt_view(s, mut v, "lo", "text.alignleft", "Logs", "Logs  L", words, .Logs) }
+            if logs { belt_view(s, mut v, "lo", "text.alignleft", "Logs", if many { "One log of these pods  L" } else { "Logs  L" }, words, .Logs) }
+            if compare { belt_view(s, mut v, "cmp", "rectangle.split.2x1", "Compare", "Compare them  ⌘P", words, .Compare) }
             if yaml { belt_view(s, mut v, "ya", "curlybraces", "YAML", "YAML  Y", words, .Show(.Yaml)) }
             if logs || yaml || many { belt_rule(mut v, "r1") }
             if !s.unlocked && few > 0 && !all[0].is_safe() && !all[0].is_local() { icon(mut v, "lock", "lock.fill", 9.5, on_color()) }
@@ -1606,8 +1612,10 @@ fn drawer(s: App, mut v: ui.View<Msg>, w: f32) {
     v.col("d", ui.Box { w: .Fixed(w), h: .Fill }) { mut v =>
         if s.wide() {
             lock_keys(s, mut v, w)
-            v.row("who", ui.Box { h: .Fixed(NAME_H), align: .Center, pad: ui.Insets { left: 16.0, right: 10.0 } }) { mut v =>
-                let room = w - 32.0 - if s.drawer_over() { 30.0 } else { 0.0 }
+            // The line comes first, so a hint of the head lies over it.
+            v.col("h1", ui.Box { h: .Fixed(0.0) }) { mut v => v.spacer("s", .Fill, .Fixed(NAME_H)); hair(s, mut v, "l") }
+            v.row("who", ui.Box { h: .Fixed(NAME_H + 1.0), align: .Center, pad: ui.Insets { left: 16.0, right: 10.0 } }) { mut v =>
+                let room = w - 32.0 - if s.drawer_over() { 30.0 } else { 0.0 } - if k.is_own() { 0.0 } else { 30.0 }
                 v.col("n", ui.Box { w: .Fixed(room), gap: 2.0 }) { mut v =>
                     v.row("k", ui.Box { gap: 4.0, align: .Center }) { mut v =>
                         icon(mut v, "i", k.icon(), 10.5, muted(s))
@@ -1616,9 +1624,9 @@ fn drawer(s: App, mut v: ui.View<Msg>, w: f32) {
                     v.text("a", cut(mut v, s.rows[i].name, room, font(14.0, ui.FACE_SEMIBOLD)), text_style(mut v, ink(s), 14.0, ui.FACE_SEMIBOLD))
                 }
                 v.spacer("s", .Fill, .Hug)
+                if !k.is_own() { tool(s, mut v, "keep", "pin", "Keep in a tab  ⌘P", soft(s), .Keep) }
                 if s.drawer_over() { tool(s, mut v, "x", "xmark", "Close  Esc", soft(s), .Shut) }
             }
-            hair(s, mut v, "h1")
         } else { narrow_head(s, mut v, i, k, w) }
         v.row("tabs", ui.Box { h: .Fixed(43.0), gap: 4.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
             tab(s, mut v, "o", "info.circle", "Overview", .Overview)
@@ -1794,14 +1802,13 @@ fn charts(s: App, mut v: ui.View<Msg>, w: f32) {
         let n: u64 = 0
         while n < shown.len() {
             let end = std.num.min(n + across, shown.len())
-            v.row_ix(n, ui.Box { gap: 10.0 }) { mut v => for i in n..end { chart(s, mut v, shown[i], each) } }
+            v.row_ix(n, ui.Box { gap: 10.0 }) { mut v => for i in n..end { chart(s, mut v, shown[i], s.charts[shown[i]], each) } }
             n = end
         }
     }
 }
 
-fn chart(s: App, mut v: ui.View<Msg>, i: u64, w: f32) {
-    let c: view Chart = s.charts[i]
+fn chart(s: App, mut v: ui.View<Msg>, i: u64, c: Chart, w: f32) {
     let st = v.style(ui.Style { bg: .Some(panel(s)), border: .Some(line(s)), border_w: 1.0, radius: 8.0, pad: ui.Insets.xy(10.0, 9.0) })
     let top: f32 = 0.0
     for p in c.points { top = std.num.max(top, p) }

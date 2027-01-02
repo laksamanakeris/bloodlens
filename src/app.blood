@@ -71,6 +71,10 @@ pub enum Msg {
     /// The selection may have rested long enough to fetch its details.
     Rest
     Space(Space)
+    /// Keeps what the details show in a tab of its own.
+    Keep
+    /// Puts the marked rows side by side.
+    Compare
     /// Lists only the rows in one state, or all.
     Group(Option<Tone>)
     /// Closes a port opened on this computer.
@@ -450,6 +454,8 @@ pub struct App {
     dock_held: f32 = 0.0
     /// The ids of the two tabs side by side, or empty for one at a time.
     split: Vec<u64> = []
+    /// Logs beside each other scroll to the same moment.
+    same: bool = true
     dock_folded: bool = false
     dock_full: bool = false
     /// First tab shown when the tab strip has more tabs than fit.
@@ -914,10 +920,16 @@ priv fn App.fill_charts(mut s: App) {
     }
     s.charts.clear()
     if points.len() == 0 { return }
+    let (cpu, mem) = use_charts(points)
+    s.charts = [move cpu, move mem]
+}
+
+/// The app's own readings as two charts.
+fn use_charts(points: Vec<(f32, f32)>) -> (Chart, Chart) {
     let cpu = Chart { title: "CPU", unit: .Cores, id: 0, span: "since you connected" }
     let mem = Chart { title: "Memory", unit: .Memory, id: 0, span: "since you connected" }
     for p in points { cpu.points.push(p.0); mem.points.push(p.1) }
-    s.charts = [move cpu, move mem]
+    (move cpu, move mem)
 }
 
 // Port forwards ------------------------------------------------------------------------------------
@@ -1213,6 +1225,7 @@ pub fn App.apply(mut s: App, move ev: Ev) {
                 if first { let kind = s.gauges[g].kind; s.gauges[g] = Gauge { kind, id, cols: page.cols.clone() } }
                 s.gauges[g].ready = last
                 let _ = s.tally(id, .Added, page.rows)
+            } else if s.seen_page(id, page.cols, page.rows, first) { ()
             } else if s.helm_page(id, page) { ()
             } else if id == s.table {
                 if s.kinds[s.kind].group == "helm" {
@@ -1263,7 +1276,7 @@ pub fn App.apply(mut s: App, move ev: Ev) {
                 for c in items { for r in c.page.rows { s.events.push(event_line(s.event_cols, r)) } }
             } else if id == s.helm_watch { s.list_helm()
             } else if id != s.table {
-                for c in items { if !s.tally(id, c.verb, c.page.rows) && !s.kin_rows(id, c.verb, c.page.rows) { break } }
+                for c in items { if !s.tally(id, c.verb, c.page.rows) && !s.kin_rows(id, c.verb, c.page.rows) && !s.seen_rows(id, c.verb, c.page.rows) { break } }
             } else {
                 for c in mut items { for r in mut c.page.rows {
                     if c.verb is .Deleted { s.remove(r.uid); continue }
@@ -1382,7 +1395,12 @@ priv fn App.find(mut s: App) {
                 if s.pal is .Actions && s.marks.len() < 2 {
                     if k.has_pods() { all.push(Hit { label: "Show logs", hint: "L", act: .Logs }) }
                     if k.group != "local" && k.resource != "charts" { all.push(Hit { label: "Show YAML", hint: "Y", act: .Show(.Yaml) }) }
+                    if !k.is_own() { all.push(Hit { label: "Keep its ${if s.open && s.tab is .Yaml { "YAML" } else { "details" }} in a tab", hint: "⌘P", act: .Keep }) }
                     all.push(Hit { label: "Copy its name", hint: "⌘C", act: .CopyName })
+                }
+                if s.marks.len() > 1 && !k.is_own() {
+                    all.push(Hit { label: "Compare ${s.marks.len()} ${lower(plural(k.kind))}", hint: "⌘P", act: .Compare })
+                    if s.has_logs() { all.push(Hit { label: "Show one log of ${s.marks.len()} pods", hint: "L", act: .Logs }) }
                 }
                 for d in deeds(k) {
                     if s.marks.len() > 1 { if d.is_bulk() { all.push(Hit { label: "${d.label()} ${s.marks.len()} ${lower(plural(k.kind))}", hint: d.key_hint(), act: .Ask(d) }) } }
@@ -1426,6 +1444,8 @@ priv fn App.find(mut s: App) {
             all.push(Hit { label: "New window", hint: "⇧⌘N", act: .NewWindow })
             all.push(Hit { label: "About Bloodlens", hint: "Version $VERSION", act: .About })
             if s.docks.len() > 1 { all.push(Hit { label: if s.split.len() > 0 { "Show one tab" } else { "Show two tabs side by side" }, hint: "⌘D", act: .Dock(.Split) }) }
+            if s.next_pane() is .Some(n) { all.push(Hit { label: "Add a pane with ${s.docks[n].title}", hint: "⇧⌘D", act: .Dock(.AddPane) }) }
+            if s.two_logs() { all.push(Hit { label: if s.same { "Scroll each log on its own" } else { "Scroll the logs together" }, hint: "Logs", act: .Dock(.Same) }) }
             all.push(Hit { label: "Switch cluster", hint: "⌘O", act: .OpenPal(.Contexts) })
             all.push(Hit { label: if s.unlocked { "Lock changes" } else { "Unlock changes" }, hint: "Security", act: if s.unlocked { .Lock } else { .Ask(.Unlock) } })
         }
@@ -1500,6 +1520,8 @@ pub fn App.update(mut s: App, move msg: Msg) {
         .Hint(h) => s.hint = move h
         .Rest => if s.rest_at != 0 && s.mono >= s.rest_at { s.load_tab() }
         .Space(to) => s.go_to(to)
+        .Keep => if s.selected() is .Some(i) { if s.open && s.tab is .Yaml { s.open_yaml(i) } else { s.open_info([i]) } }
+        .Compare => { let at = s.aims(); s.open_info(at) }
         .Group(t) => { s.group = t; s.y = 0.0; s.arrange() }
         .StopForward(id) => {
             s.out.push(.Unforward { id })
@@ -1682,11 +1704,16 @@ pub fn App.update(mut s: App, move msg: Msg) {
         .Shut => { if s.wide() { s.to_overview() } else { s.close_drawer() }; s.focus = .Clear }
         .Show(t) => { if !s.open { s.update(.Open) }; if s.open { s.tab = t; s.load_tab() } }
         .TextWheel(dy) => s.text.y = clamp(s.text.y + dy, 0.0, s.text_max())
-        .Logs => if s.selected() is .Some(i) {
+        .Logs => if s.marks.len() > 1 && s.has_logs() {
+            let pods: Vec<(str, str)> = []
+            for i in s.aims() { pods.push((s.rows[i].ns.clone(), s.rows[i].name.clone())) }
+            s.open_logs_of(pods)
+        } else if s.selected() is .Some(i) {
             let k = s.current_kind()
             if k.has_pods() { let (ns, name) = (s.rows[i].ns.clone(), s.rows[i].name.clone()); s.open_logs(k, ns, name, "") }
         }
         .LogsBefore => {
+            s.marks.clear()
             s.update(.Logs)
             if s.dock < s.docks.len() { if s.docks[s.dock].kind is .Log && !s.docks[s.dock].previous { s.update(.Dock(.Previous)) } }
         }

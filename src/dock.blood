@@ -4,6 +4,8 @@ namespace bloodlens
 pub const DOCK_BAR: f32 = 34.0
 /// The row of controls above a log or an editor.
 pub const DOCK_TOOLS: f32 = 36.0
+/// The row that hides and shows each pod of a joined log.
+pub const PODS_H: f32 = 32.0
 /// Room at the left of an editor for line numbers.
 pub const GUTTER: f32 = 46.0
 /// The narrowest a tab in the dock bar gets before the bar scrolls.
@@ -14,15 +16,16 @@ pub const TAB_GAP: f32 = 4.0
 const FEEDS_MAX: u64 = 30
 
 @derive(Copy, Eq, Show)
-pub enum DockKind { Term, Log, Edit }
+pub enum DockKind { Term, Log, Edit, Info, Yaml }
 
 /// What an editor does with its text, which goes to the command's standard input.
 pub enum Save { Replace, Apply, Helm(Vec<str>) }
 
-pub struct Pod { name: str, containers: Vec<str> }
-pub struct LogLine { stamp: str, who: str, text: str, seq: u64 }
+pub struct Pod { name: str, ns: str = "", containers: Vec<str> }
+/// `pod` is its place in the tab's pods.
+pub struct LogLine { stamp: str, who: str, text: str, seq: u64, pod: u64 = 0, tone: Tone = .None }
 /// One container's log. `who` is how its lines are signed.
-pub struct Feed { id: u64, who: str }
+pub struct Feed { id: u64, who: str, pod: u64 = 0 }
 
 @derive(Copy, Eq, Show)
 priv enum Seek { Object, Pods, Done }
@@ -69,6 +72,29 @@ pub struct Dock {
     sel_caret: Spot = Spot { line: 0, at: 0 }
     sel_held: bool = false
 
+    /// The pods of a joined log that are still to be looked up, by namespace and name.
+    todo: Vec<(str, str)> = []
+    /// Only the first container of each pod, because the pods may have different ones.
+    mains: bool = false
+    /// Pods whose lines are hidden.
+    off: Vec<str> = []
+    /// Only errors, or only warnings. `bads` and `warns` count them.
+    level: Option<Tone> = .None
+    bads: u64 = 0
+    warns: u64 = 0
+    /// Per line of `text`, its place in `lines`.
+    at: Vec<u64> = []
+    /// Lines that arrived while the log stands still.
+    missed: u64 = 0
+
+    /// The objects of an Info tab. Two or more are compared.
+    seen: Vec<Seen> = []
+    /// Only the lines in which the objects differ.
+    differs: bool = false
+    /// Where a YAML tab reads its text.
+    path: str = ""
+    secret: bool = false
+
     ed: Editor = Editor {}
     save: Save = .Replace
     /// Shows what was changed, in `text`, instead of the editor.
@@ -111,7 +137,19 @@ pub enum DockMsg {
     Save
     NewTerm
     Split
+    /// One more pane, or one less.
+    AddPane
+    Unpane(u64)
+    /// Logs beside each other scroll to the same moment.
+    Same
     Changes
+    Mains
+    Level(Tone)
+    PodOff(str)
+    Differs
+    /// One log of all the pods that the tab compares.
+    SeenLogs
+    Again
 }
 
 // Geometry -----------------------------------------------------------------------------------------
@@ -121,13 +159,28 @@ pub fn App.dock_h(s: App) -> f32 {
     if s.docks.len() == 0 { return 0.0 }
     if s.dock_folded { return DOCK_BAR }
     let most = std.num.max(s.h - TOP_H - 60.0, 120.0)
-    if s.dock_full { most } else { std.num.max(120.0, std.num.min(s.size("dock", 300.0), most)) }
+    // Two rows of panes need more.
+    let least = std.num.min(if s.pane_rows() == 2 { 320.0 } else { 120.0 }, most)
+    if s.dock_full { most } else { std.num.max(least, std.num.min(s.size("dock", 300.0), most)) }
 }
 priv fn App.dock_w(s: App) -> f32 { std.num.max(s.w - s.left_w(), 200.0) }
-fn App.log_h(s: App) -> f32 { std.num.max(s.dock_h() - DOCK_BAR - DOCK_TOOLS, 0.0) }
+/// Height of a pane.
+fn App.pane_h(s: App) -> f32 { std.num.max((s.dock_h() - DOCK_BAR) / s.pane_rows().to_f32(), 0.0) }
+/// Height of the text in tab `i`.
+fn App.log_h(s: App, i: u64) -> f32 { std.num.max(s.pane_h() - DOCK_TOOLS - if s.docks[i].kind is .Log && s.docks[i].pods.len() > 1 { PODS_H } else { 0.0 }, 0.0) }
+fn App.term_h(s: App) -> f32 { std.num.max(s.pane_h() - 6.0 - if s.split.len() > 1 { DOCK_TOOLS } else { 0.0 }, 40.0) }
+/// Four panes make two rows, and so do three without the width for it.
+pub fn App.pane_rows(s: App) -> u64 { if s.split.len() == 4 || (s.split.len() == 3 && s.dock_w() < 660.0) { 2 } else { 1 } }
 fn App.log_across(s: App, w: f32) -> u64 { std.num.max(((w - 32.0) / s.text_cell()).to_u64(), 20) }
 
-/// The tabs that show, from left to right, each with its width.
+/// The row of tab `i`, when there are two.
+pub fn App.pane_row(s: App, i: u64) -> Option<u64> {
+    if s.pane_rows() < 2 { return .None }
+    let at = s.panes().find_index({ p => p.0 == i }) ?? 0
+    .Some(at / 2)
+}
+
+/// The tabs that show, from left to right, each with its width. Of two rows, the first has two.
 pub fn App.panes(s: App) -> Vec<(u64, f32)> {
     let all = s.dock_w()
     if s.split.len() == 2 {
@@ -135,6 +188,14 @@ pub fn App.panes(s: App) -> Vec<(u64, f32)> {
         let b = s.docks.find_index({ d => d.id == s.split[1] })
         let left = clamp(s.size("split", all / 2.0), 220.0, all - 220.0)
         if a is .Some(a) { if b is .Some(b) { return [(a, left), (b, all - left)] } }
+    }
+    if s.split.len() > 2 {
+        let out: Vec<(u64, f32)> = []
+        for id in s.split { if s.docks.find_index({ d => d.id == id }) is .Some(i) {
+            let wide = if s.pane_rows() == 1 { all / 3.0 } else if s.split.len() == 3 && out.len() == 2 { all } else { all / 2.0 }
+            out.push((i, wide))
+        } }
+        return out
     }
     [(s.dock, all)]
 }
@@ -150,15 +211,15 @@ fn App.tab_w(s: App, i: u64) -> f32 {
 @derive(Copy)
 pub struct TabBar { each: f32, view_w: f32, first: u64, shown: u64, overflow: bool }
 
-fn tab_tools(n: u64) -> f32 { if n > 1 { 4.0 } else { 3.0 } }
-fn tab_gaps(n: u64) -> f32 { if n > 1 { 5.0 } else { 4.0 } }
+/// The buttons after the tabs.
+fn App.tab_tools(s: App) -> f32 { 3.0 + if s.docks.len() > 1 { 1.0 } else { 0.0 } + if s.next_pane() is .Some(_) { 1.0 } else { 0.0 } + if s.two_logs() { 1.0 } else { 0.0 } }
 
 pub fn App.tab_bar(s: App) -> TabBar {
     let n = s.docks.len()
     if n == 0 { return TabBar { each: TAB_MAX, view_w: 0.0, first: 0, shown: 0, overflow: false } }
     let w = s.dock_w()
     // Room for the tools after the tabs and the gaps between the bar's children.
-    let avail = std.num.max(w - 16.0 - tab_tools(n) * 28.0 - tab_gaps(n) * TAB_GAP, 40.0)
+    let avail = std.num.max(w - 16.0 - s.tab_tools() * 28.0 - (s.tab_tools() + 1.0) * TAB_GAP, 40.0)
     let each = clamp((avail - TAB_GAP * (n - 1).to_f32()) / n.to_f32(), TAB_MIN, TAB_MAX)
     let total = each * n.to_f32() + TAB_GAP * (n - 1).to_f32()
     if total <= avail + 0.01 { return TabBar { each, view_w: total, first: 0, shown: n, overflow: false } }
@@ -201,14 +262,11 @@ fn App.tab_at_x(s: App, x: f32) -> Option<u64> {
     .Some(std.num.min(bar.first + slot, last - 1))
 }
 
-/// Keeps the two split panes in the same left-to-right order as their tabs in the bar.
+/// Keeps the panes in the same left-to-right order as their tabs in the bar.
 fn App.sync_split(mut s: App) {
-    if s.split.len() != 2 { return }
-    if s.docks.find_index({ d => d.id == s.split[0] }) is .Some(a) {
-        if s.docks.find_index({ d => d.id == s.split[1] }) is .Some(b) {
-            if a > b { let first = s.split[0]; s.split[0] = s.split[1]; s.split[1] = first }
-        }
-    }
+    let out: Vec<u64> = []
+    for d in s.docks { if s.split.find_index({ x => x == d.id }) is .Some(_) { out.push(d.id) } }
+    s.split = move out
 }
 
 /// Moves tab `from` to place `to`, keeping the active tab and the split in step.
@@ -235,16 +293,16 @@ fn App.restore_tabs(mut s: App) {
     s.sync_split()
 }
 
-/// Brings tab `n` to the front: into the active half when the dock is split.
+/// Brings tab `n` to the front: into the active pane when there are several.
 fn App.front(mut s: App, n: u64) {
     let id = s.docks[n].id
-    if s.split.len() == 2 && s.split.find_index({ x => x == id }) is .None && s.dock < s.docks.len() {
+    if s.split.len() > 1 && s.split.find_index({ x => x == id }) is .None && s.dock < s.docks.len() {
         let old = s.docks[s.dock].id
-        for i in 0..2 { if s.split[i] == old { s.split[i] = id } }
+        for i in 0..s.split.len() { if s.split[i] == old { s.split[i] = id } }
     }
     s.dock = n
     s.dock_folded = false
-    s.focus = if s.docks[n].kind is .Log { .Clear } else { .Dock }
+    s.focus = if s.docks[n].kind is .Term | .Edit { .Dock } else { .Clear }
     s.dock_fit()
 }
 /// Width of a character in logs, documents and editors.
@@ -252,12 +310,12 @@ pub fn App.text_cell(s: App) -> f32 { s.cell_w * TEXT_PT / TERM_PT }
 
 /// Fits every tab to the dock after either changed size.
 fn App.dock_fit(mut s: App) {
-    let h = s.log_h()
     for i in 0..s.docks.len() {
+        let h = s.log_h(i)
         let w = s.tab_w(i)
         let across = s.log_across(w)
-        if s.docks[i].pane is .Some(_) { s.dock_term(i, .Resize { width_pt: w - 12.0, height_pt: std.num.max(s.dock_h() - DOCK_BAR - 6.0, 40.0) }) }
-        if s.docks[i].kind is .Log || s.docks[i].diffing {
+        if s.docks[i].pane is .Some(_) { s.dock_term(i, .Resize { width_pt: w - 12.0, height_pt: s.term_h() }) }
+        if s.docks[i].kind is .Log | .Yaml || s.docks[i].diffing {
             if s.docks[i].text.across != across { s.docks[i].text.across = across; s.docks[i].text.rewrap() }
             s.docks[i].text.settle(h)
         }
@@ -282,13 +340,17 @@ fn App.dock_close(mut s: App, i: u64) {
     if i >= s.docks.len() { return }
     for f in s.docks[i].feeds { s.out.push(.Stop { id: f.id }) }
     if s.docks[i].busy != 0 { s.out.push(.Stop { id: s.docks[i].busy }) }
+    for x in s.docks[i].seen { s.out.push(.Stop { id: x.id }); if x.get != 0 { s.out.push(.Stop { id: x.get }) } }
     let id = s.docks[i].id
-    // The other half stays, and takes the whole width.
-    let stays = if s.split.len() == 2 && s.split[0] == id { s.split[1] } else if s.split.len() == 2 && s.split[1] == id { s.split[0] } else { 0 }
+    // The other panes stay, and share its room.
+    let was = s.split.len()
+    s.split.retain({ x => x != id })
+    let stays = if s.split.len() < was && (s.dock == i || s.split.len() == 1) { s.split[0] } else if i != s.dock { s.docks[s.dock].id } else { 0 }
+    if s.split.len() < 2 { s.split.clear() }
     // The main loop ends the terminal of a tab that is gone.
     let _ = s.docks.remove(i) catch { NotFound {} => return }
     if s.dock > i || s.dock >= s.docks.len() { s.dock = if s.dock > 0 { s.dock - 1 } else { 0 } }
-    if stays != 0 { s.split.clear(); if s.docks.find_index({ d => d.id == stays }) is .Some(n) { s.dock = n } }
+    if stays != 0 { if s.docks.find_index({ d => d.id == stays }) is .Some(n) { s.dock = n } }
     if s.docks.len() == 0 { s.dock_full = false; s.tab_drag = .None; s.tab_first = 0 }
     if s.tab_drag is .Some(d) && d == id { s.tab_drag = .None; s.tab_moved = false; s.tab_before.clear() }
     s.focus = .Clear
@@ -300,7 +362,7 @@ pub fn App.open_term(mut s: App, title: str, move args: Vec<str>) {
     // Guards every terminal in one place: a program in one can change the cluster.
     if !s.unlocked { s.say("Changes are locked", true); return }
     let id = s.id()
-    let pane = new_pane(s.cell_w, s.cell_h, s.tab_w(s.dock) - 12.0, std.num.max(s.size("dock", 300.0) - DOCK_BAR - 6.0, 40.0))
+    let pane = new_pane(s.cell_w, s.cell_h, s.tab_w(s.dock) - 12.0, if s.split.len() > 1 { s.term_h() } else { std.num.max(s.size("dock", 300.0) - DOCK_BAR - 6.0, 40.0) })
     s.dock_add(Dock { id, kind: .Term, title: title.clone(), start: move args, pane: .Some(pane) })
 }
 
@@ -382,7 +444,8 @@ pub fn parse_pods(body: str) -> Vec<Pod> {
 }
 
 priv fn pod_of(p: std.json.DocNode) -> Pod {
-    let out = Pod { name: if p.get("metadata") is .Some(m) { node_str(m, "name") } else { "" }, containers: [] }
+    let out = Pod { name: "", containers: [] }
+    if p.get("metadata") is .Some(m) { out.name = node_str(m, "name"); out.ns = node_str(m, "namespace") }
     let .Some(spec) = p.get("spec") else { return out }
     for key in ["containers", "initContainers"] {
         let .Some(list) = spec.get(key) else { continue }
@@ -400,28 +463,38 @@ pub fn Dock.containers(d: Dock) -> Vec<str> {
 }
 
 /// Opens the streams that the tab's choices ask for.
-priv fn App.feed(mut s: App, i: u64) {
+fn App.feed(mut s: App, i: u64) {
     for f in s.docks[i].feeds { s.out.push(.Stop { id: f.id }) }
     s.docks[i].feeds.clear(); s.docks[i].lines.clear()
+    s.docks[i].bads = 0; s.docks[i].warns = 0; s.docks[i].missed = 0
     s.docks[i].error = ""
-    let want: Vec<(str, str)> = []
-    for p in s.docks[i].pods { for c in p.containers { if s.docks[i].only.is_empty() || s.docks[i].only == c { want.push((p.name.clone(), c.clone())) } } }
+    let want: Vec<(u64, str)> = []
+    for p in 0..s.docks[i].pods.len() { for c in 0..s.docks[i].pods[p].containers.len() {
+        let box = s.docks[i].pods[p].containers[c].clone()
+        if if s.docks[i].mains { c == 0 } else { s.docks[i].only.is_empty() || s.docks[i].only == box } { want.push((p, box)) }
+    } }
     if want.len() > FEEDS_MAX { s.say("Showing the first $FEEDS_MAX of ${want.len()} logs", false) }
     let count = std.num.min(want.len(), FEEDS_MAX)
     let tail = std.num.max(2000 / std.num.max(count, 1), 100)
     let many = s.docks[i].pods.len() > 1
     for n in 0..count {
-        let (pod, box) = want[n].clone()
+        let (p, box) = want[n].clone()
+        let pod = s.docks[i].pods[p].name.clone()
+        let ns = if s.docks[i].pods[p].ns.is_empty() { s.docks[i].ns.clone() } else { s.docks[i].pods[p].ns.clone() }
         let id = s.id()
-        let who = if many && !s.docks[i].only.is_empty() { pod.clone() } else if many { "$pod/$box" } else if count > 1 { box.clone() } else { "" }
-        s.docks[i].feeds.push(Feed { id, who })
+        let who = if many && (s.docks[i].mains || !s.docks[i].only.is_empty()) { short_pod(pod) } else if many { "${short_pod(pod)}/$box" } else if count > 1 { box.clone() } else { "" }
+        s.docks[i].feeds.push(Feed { id, who, pod: p })
         let old = if s.docks[i].previous { "&previous=true" } else { "&follow=true" }
-        s.out.push(.Follow { id, path: "/api/v1/namespaces/${url_escape(s.docks[i].ns)}/pods/${url_escape(pod)}/log?timestamps=true&tailLines=$tail&container=${url_escape(box)}$old" })
+        s.out.push(.Follow { id, path: "/api/v1/namespaces/${url_escape(ns)}/pods/${url_escape(pod)}/log?timestamps=true&tailLines=$tail&container=${url_escape(box)}$old" })
     }
     s.docks[i].relay()
 }
 
-priv fn Dock.passes(d: Dock, l: LogLine) -> bool { d.find.is_empty() || lower(l.text).contains(lower(d.find)) }
+priv fn Dock.passes(d: Dock, l: LogLine) -> bool {
+    if d.level is .Some(t) { if l.tone != t { return false } }
+    if d.off.len() > 0 && l.pod < d.pods.len() { if d.off.find_index({ x => x == d.pods[l.pod].name }) is .Some(_) { return false } }
+    d.find.is_empty() || lower(l.text).contains(lower(d.find))
+}
 
 priv fn Dock.show(mut d: Dock, n: u64) {
     let l = d.lines[n].clone()
@@ -430,12 +503,13 @@ priv fn Dock.show(mut d: Dock, n: u64) {
     if d.stamps && !l.stamp.is_empty() { head.push(l.stamp); head.push("  ") }
     if !l.who.is_empty() { head.push(l.who); head.push("  ") }
     d.heads.push(head.len())
+    d.at.push(n)
     d.text.push("$head${l.text}")
 }
 
 /// Rebuilds what shows from the lines kept.
 fn Dock.relay(mut d: Dock) {
-    d.text.lines.clear(); d.text.rows.clear(); d.heads.clear()
+    d.text.lines.clear(); d.text.rows.clear(); d.heads.clear(); d.at.clear()
     d.sel_from = .None; d.sel_caret = Spot { line: 0, at: 0 }; d.sel_held = false
     for n in 0..d.lines.len() { d.show(n) }
 }
@@ -526,10 +600,11 @@ fn Dock.seq_text(d: Dock, seq: u64) -> Option<u64> {
 }
 
 fn App.dock_lines(mut s: App, id: u64, lines: Vec<str>) -> bool {
-    let h = s.log_h()
     for i in 0..s.docks.len() {
         let .Some(f) = s.docks[i].feeds.find_index({ f => f.id == id }) else { continue }
+        let h = s.log_h(i)
         let who = s.docks[i].feeds[f].who.clone()
+        let pod = s.docks[i].feeds[f].pod
         let had = s.docks[i].lines.len()
         let old_held = s.docks[i].sel_held
         let old_from = s.docks[i].sel_from
@@ -544,12 +619,20 @@ fn App.dock_lines(mut s: App, id: u64, lines: Vec<str>) -> bool {
             let (stamp, text) = split_stamp(l)
             let seq = s.docks[i].seq
             s.docks[i].seq += 1
-            s.docks[i].lines.push(LogLine { stamp, who: who.clone(), text, seq })
+            let tone = log_tone(text)
+            if tone is .Bad { s.docks[i].bads += 1 } else if tone is .Busy { s.docks[i].warns += 1 }
+            let l = LogLine { stamp, who: who.clone(), text, seq, pod, tone }
+            if s.docks[i].text.follow { s.docks[i].missed = 0 } else if s.docks[i].passes(l) { s.docks[i].missed += 1 }
+            s.docks[i].lines.push(move l)
         }
         // Several logs arrive in turns, so put them in order of time.
         let late = s.docks[i].feeds.len() > 1 && had > 0 && s.docks[i].lines[had].stamp < s.docks[i].lines[had - 1].stamp
         let over = s.docks[i].lines.len() > LOG_KEEP + 2000
-        if over { s.docks[i].lines.drop_front(s.docks[i].lines.len() - LOG_KEEP) }
+        if over {
+            s.docks[i].lines.drop_front(s.docks[i].lines.len() - LOG_KEEP)
+            s.docks[i].bads = 0; s.docks[i].warns = 0
+            for n in 0..s.docks[i].lines.len() { let t = s.docks[i].lines[n].tone; if t is .Bad { s.docks[i].bads += 1 } else if t is .Busy { s.docks[i].warns += 1 } }
+        }
         if late { s.docks[i].lines.sort_by({ a, b => a.stamp.cmp(b.stamp) }) }
         if late || over {
             let before = s.docks[i].text.rows.len()
@@ -573,9 +656,11 @@ fn App.dock_lines(mut s: App, id: u64, lines: Vec<str>) -> bool {
 
 /// A document one of the tabs asked for.
 fn App.dock_doc(mut s: App, id: u64, body: str) -> bool {
+    if s.seen_doc(id, body) { return true }
     let .Some(i) = s.docks.find_index({ d => d.busy == id }) else { return false }
     s.docks[i].busy = 0
     if s.docks[i].kind is .Edit { s.docks[i].ed = Editor.of(strip_managed(body)); return true }
+    if s.docks[i].kind is .Yaml { s.docks[i].take_yaml(body); let h = s.log_h(i); s.docks[i].text.settle(h); return true }
     match s.docks[i].seek {
         .Object => {
             let sel = parse_selector(body)
@@ -586,8 +671,10 @@ fn App.dock_doc(mut s: App, id: u64, body: str) -> bool {
             s.out.push(.Get { id: next, path: "/api/v1/namespaces/${url_escape(s.docks[i].ns)}/pods?limit=100&labelSelector=${url_escape(sel)}", accept: "application/json" })
         }
         .Pods => {
+            let found = parse_pods(body)
+            for p in found { s.docks[i].pods.push(p.clone()) }
+            if s.docks[i].mains { s.next_pod(i); return true }
             s.docks[i].seek = .Done
-            s.docks[i].pods = parse_pods(body)
             if s.docks[i].pods.len() == 0 { s.docks[i].error = "No pods are running for this object." }
             // Side containers are often noisy: begin with the main one.
             if s.docks[i].only.is_empty() && s.docks[i].pods.len() > 0 && s.docks[i].pods[0].containers.len() > 0 { s.docks[i].only = s.docks[i].pods[0].containers[0].clone() }
@@ -599,7 +686,10 @@ fn App.dock_doc(mut s: App, id: u64, body: str) -> bool {
 }
 
 fn App.dock_failed(mut s: App, id: u64, why: str) -> bool {
+    if s.seen_at(id) is .Some((i, n)) { if s.docks[i].seen[n].get == id { s.docks[i].seen[n].get = 0 }; return true }
     for i in 0..s.docks.len() {
+        // One pod that is gone is no reason to hide the others.
+        if s.docks[i].busy == id && s.docks[i].mains && s.docks[i].seek is .Pods { s.docks[i].busy = 0; s.next_pod(i); return true }
         if s.docks[i].busy == id { s.docks[i].busy = 0; s.docks[i].error = why.clone(); return true }
         if s.docks[i].feeds.find_index({ f => f.id == id }) is .Some(f) {
             // One container without a log is no reason to hide the others.
@@ -650,7 +740,7 @@ fn App.dock_do(mut s: App, move m: DockMsg) {
     if m is .NewTerm { s.update(.Ask(.Terminal)); return }
     if s.docks.len() == 0 { return }
     let i = s.dock
-    let h = s.log_h()
+    let h = s.log_h(i)
     match move m {
         .NewTerm => ()
         .Pick(n) => if n < s.docks.len() { s.front(n) }
@@ -664,6 +754,26 @@ fn App.dock_do(mut s: App, move m: DockMsg) {
             }
             s.dock_fit()
         }
+        .AddPane => if s.next_pane() is .Some(n) {
+            s.split.push(s.docks[n].id)
+            s.sync_split()
+            s.front(n)
+        } else if s.split.len() == 0 { s.dock_do(.Split) }
+        .Unpane(id) => s.unpane(id)
+        .Same => { s.same = !s.same; s.scroll_together(i) }
+        .Mains => { s.docks[i].mains = true; s.feed(i) }
+        .Level(t) => { s.docks[i].level = if s.docks[i].level == .Some(t) { .None } else { .Some(t) }; s.docks[i].relay(); s.docks[i].text.settle(h) }
+        .PodOff(p) => {
+            if s.docks[i].off.find_index({ x => x == p }) is .Some(_) { s.docks[i].off.retain({ x => x != p }) } else { s.docks[i].off.push(move p) }
+            s.docks[i].relay(); s.docks[i].text.settle(h)
+        }
+        .Differs => s.docks[i].differs = !s.docks[i].differs
+        .SeenLogs => {
+            let pods: Vec<(str, str)> = []
+            for x in s.docks[i].seen { pods.push((x.row.ns.clone(), x.row.name.clone())) }
+            s.open_logs_of(pods)
+        }
+        .Again => if s.docks[i].kind is .Yaml { s.read_yaml(i) }
         .Changes => if s.docks[i].kind is .Edit {
             s.docks[i].diffing = !s.docks[i].diffing
             s.docks[i].text = Text { lines: diff(s.docks[i].ed.was, s.docks[i].ed.text()), across: s.log_across(s.tab_w(i)) }
@@ -681,19 +791,22 @@ fn App.dock_do(mut s: App, move m: DockMsg) {
         .Pasted(t) => match s.docks[i].kind {
             .Term => s.dock_term(i, .Paste(t.clone()))
             .Edit => { s.docks[i].ed.apply(.Type(t.clone())); s.docks[i].ed.follow(h) }
-            .Log => ()
+            _ => ()
         }
         .Wheel(dy) => if s.docks[i].kind is .Edit && !s.docks[i].diffing { s.docks[i].ed.scroll(dy, h) } else {
             let most = s.docks[i].text.most(h)
             s.docks[i].text.y = clamp(s.docks[i].text.y + dy, 0.0, most)
-            s.docks[i].text.follow = s.docks[i].text.y >= most - 1.0
+            // Only a log has an end to follow.
+            s.docks[i].text.follow = s.docks[i].kind is .Log && s.docks[i].text.y >= most - 1.0
+            if s.docks[i].text.follow { s.docks[i].missed = 0 }
+            s.scroll_together(i)
         }
         .Find(t) => { s.docks[i].find = move t; s.docks[i].relay(); s.docks[i].text.follow = true; s.docks[i].text.settle(h) }
         .Stamps => { s.docks[i].stamps = !s.docks[i].stamps; s.docks[i].relay(); s.docks[i].text.settle(h) }
         .Previous => { s.docks[i].previous = !s.docks[i].previous; s.feed(i) }
-        .Only(c) => { s.docks[i].only = move c; s.feed(i) }
+        .Only(c) => { s.docks[i].only = move c; s.docks[i].mains = false; s.feed(i) }
         .SaveLog => { s.save_name = "${s.docks[i].title}.log"; s.save_text = std.text.join(s.docks[i].text.lines, "\n") }
-        .Bottom => { let most = s.docks[i].text.most(h); s.docks[i].text.y = most; s.docks[i].text.follow = true }
+        .Bottom => { let most = s.docks[i].text.most(h); s.docks[i].text.y = most; s.docks[i].text.follow = true; s.docks[i].missed = 0; s.scroll_together(i) }
         .Select { spot, extend, clicks } => {
             let n = s.docks[i].text.lines.len()
             if n > 0 {
