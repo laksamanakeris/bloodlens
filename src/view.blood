@@ -4,43 +4,64 @@ namespace bloodlens
 fn rgb(c: u32) -> ui.Color { ui.Color.from_rgb(c, 1.0) }
 /// One color per theme.
 fn pick(s: App, dark: u32, light: u32) -> ui.Color { rgb(if s.light { light } else { dark }) }
-/// Text and icons drawn on the teal fill stay white in both themes.
+/// Text and icons drawn on a red fill stay white in both themes.
 fn on_color() -> ui.Color { rgb(0xffffff) }
-/// Freelens's dark and light colors.
-fn canvas(s: App) -> ui.Color { pick(s, 0x1e2124, 0xf4f5f7) }
-fn panel(s: App) -> ui.Color { pick(s, 0x272a2e, 0xffffff) }
-fn raised(s: App) -> ui.Color { pick(s, 0x2f3338, 0xeef1f4) }
-fn line(s: App) -> ui.Color { pick(s, 0x373a3e, 0xd8dce1) }
-fn ink(s: App) -> ui.Color { pick(s, 0xffffff, 0x1c2024) }
-fn soft(s: App) -> ui.Color { pick(s, 0xb9bec4, 0x3f464e) }
-fn muted(s: App) -> ui.Color { pick(s, 0x8e9297, 0x666e77) }
-fn accent(s: App) -> ui.Color { pick(s, 0x00a7a0, 0x00756f) }
-/// The accent, dark enough for white text on it.
-fn fill(s: App) -> ui.Color { pick(s, 0x007f7a, 0x00726d) }
+// The colors of Bleed (github.com/anomalyco/bleed, web/public/css/tokens.css). Red is the brand, so what
+// fails is orange, not red.
+fn canvas(s: App) -> ui.Color { pick(s, 0x111112, 0xeceae4) }
+fn panel(s: App) -> ui.Color { pick(s, 0x18181a, 0xfbfaf7) }
+fn raised(s: App) -> ui.Color { pick(s, 0x232326, 0xefede7) }
+fn line(s: App) -> ui.Color { pick(s, 0x303034, 0xdcd9d0) }
+fn ink(s: App) -> ui.Color { pick(s, 0xf3f1ec, 0x141415) }
+fn soft(s: App) -> ui.Color { pick(s, 0xb9b7b3, 0x45443f) }
+fn muted(s: App) -> ui.Color { pick(s, 0xa19f9b, 0x5f5d58) }
+/// Red for text, icons and lines on the page.
+fn accent(s: App) -> ui.Color { pick(s, 0xfb7b78, 0xb71824) }
+/// Red to draw white text on, and the same under the pointer.
+fn fill(s: App) -> ui.Color { pick(s, 0xe12631, 0xd31b29) }
+fn fill_hover(s: App) -> ui.Color { pick(s, 0xcb1c29, 0xbd1323) }
+/// Behind the chosen row, page or tab, and the same under the pointer.
+fn chosen(s: App) -> ui.Color { pick(s, 0x521d21, 0xfbdfdc) }
+fn chosen_hover(s: App) -> ui.Color { pick(s, 0x69282d, 0xf7cfcb) }
 /// The ink at strength `a` as the eye sees it. Blending is linear, so the alpha is squared to match.
 fn tint(s: App, a: f32) -> ui.Color { let base = if s.light { 0x000000 } else { 0xffffff }; ui.Color.from_rgb(base, a * a * 1.4) }
 /// White at strength `a`, for controls drawn on a colored strip.
 fn white_tint(a: f32) -> ui.Color { ui.Color.from_rgb(0xffffff, a * a * 1.4) }
-fn input_bg(s: App) -> ui.Color { pick(s, 0x17191c, 0xffffff) }
-fn rail_bg(s: App) -> ui.Color { pick(s, 0x191b1e, 0xeceff3) }
-fn well_bg(s: App) -> ui.Color { pick(s, 0x17191c, 0xffffff) }
-fn term_bg() -> ui.Color { rgb(0x0f1116) }
-fn tip_bg(s: App) -> ui.Color { pick(s, 0x0d0f11, 0x2b3035) }
-fn error_bg(s: App) -> ui.Color { pick(s, 0x3d2023, 0xfbe9e8) }
-fn error_edge(s: App) -> ui.Color { pick(s, 0x6d2f33, 0xe9a8a5) }
-fn error_ink(s: App) -> ui.Color { pick(s, 0xffb3b0, 0x8f1d1b) }
-fn footer_ok(s: App) -> ui.Color { pick(s, 0x00615d, 0x0f766e) }
-fn footer_warn(s: App) -> ui.Color { pick(s, 0x9a4d00, 0xb45309) }
+fn input_bg(s: App) -> ui.Color { pick(s, 0x111112, 0xffffff) }
+/// The strip at the far left. It is blood red in the light theme, so what is on it is always light.
+fn rail_bg(s: App) -> ui.Color { pick(s, 0x141415, 0x94151f) }
+fn rail_ink(s: App) -> ui.Color { pick(s, 0xb9b7b3, 0xffcbcb) }
+fn rail_on(s: App) -> ui.Color { pick(s, 0x521d21, 0xd31b29) }
+fn bar_bg(s: App) -> ui.Color { pick(s, 0x141415, 0xf3f1ec) }
+fn well_bg(s: App) -> ui.Color { pick(s, 0x111112, 0xfbfaf7) }
+fn term_bg() -> ui.Color { rgb(0x111112) }
+fn tip_bg(s: App) -> ui.Color { pick(s, 0x1d1d20, 0x18181a) }
+fn error_bg(s: App) -> ui.Color { pick(s, 0x41240f, 0xfbe7d7) }
+fn error_edge(s: App) -> ui.Color { pick(s, 0x74421f, 0xecc3a3) }
+fn error_ink(s: App) -> ui.Color { pick(s, 0xfda16b, 0x9f440f) }
+fn footer_ok(s: App) -> ui.Color { pick(s, 0x521d21, 0x94151f) }
+fn footer_warn(s: App) -> ui.Color { pick(s, 0xc65102, 0xb64e10) }
 fn scrim_back(s: App) -> ui.Color { ui.Color.from_rgb(0x000000, if s.light { 0.28 } else { 0.45 }) }
-fn toast_bad_bg(s: App) -> ui.Color { pick(s, 0x4a1d20, 0xfbe3e2) }
+/// The names of YAML fields.
+fn key_color(s: App) -> ui.Color { pick(s, 0xefaba6, 0x9f2f39) }
 
 fn tone_color(s: App, t: Tone) -> ui.Color {
     match t {
         .None => soft(s)
-        .Ok => pick(s, 0x5cc163, 0x197a34)
-        .Busy => pick(s, 0xffa726, 0xb45309)
-        .Bad => pick(s, 0xff6b64, 0xc62828)
-        .Done => pick(s, 0x7fa8c9, 0x3b6ea5)
+        .Ok => pick(s, 0x7cd797, 0x08693a)
+        .Busy => pick(s, 0xf7d15f, 0x765200)
+        .Bad => pick(s, 0xfda16b, 0x9f440f)
+        .Done => pick(s, 0x8fb4ff, 0x2358b0)
+    }
+}
+/// A tone as a shape. Text needs dark shades on a light page, and there orange and yellow look alike.
+fn tone_mark(s: App, t: Tone) -> ui.Color {
+    match t {
+        .None => muted(s)
+        .Ok => pick(s, 0x7cd797, 0x0f8a4b)
+        .Busy => pick(s, 0xf7d15f, 0xb88300)
+        .Bad => pick(s, 0xf97316, 0xd94f00)
+        .Done => pick(s, 0x8fb4ff, 0x2f6fd6)
     }
 }
 
@@ -83,7 +104,7 @@ fn icon(mut v: ui.View<Msg>, key: str, name: str, pt: f32, c: ui.Color) {
 fn pill(s: App, mut v: ui.View<Msg>, key: str, label: str, strong: bool, msg: Msg) {
     let bg = if strong { fill(s) } else { tint(s, 0.06) }
     let st = v.style(ui.Style {
-        bg: .Some(bg), hover_bg: .Some(if strong { accent(s) } else { tint(s, 0.12) }), pressed_bg: .Some(if strong { fill(s) } else { tint(s, 0.18) })
+        bg: .Some(bg), hover_bg: .Some(if strong { fill_hover(s) } else { tint(s, 0.12) }), pressed_bg: .Some(if strong { fill(s) } else { tint(s, 0.18) })
         color: .Some(if strong { on_color() } else { ink(s) }), radius: 7.0, pad: ui.Insets.xy(11.0, 0.0), font: ui.Font.aligned(12.5, ui.FACE_MEDIUM, .Center)
     })
     v.button_box(key, key_names(label), .Hug, .Fixed(27.0), st, msg.clone())
@@ -283,7 +304,7 @@ fn tool(s: App, mut v: ui.View<Msg>, key: str, name: str, hint: str, c: ui.Color
 /// A button with an icon and text.
 fn chip(s: App, mut v: ui.View<Msg>, key: str, name: str, label: str, strong: bool, msg: Msg, h: f32 = 28.0) {
     let st = v.style(ui.Style {
-        bg: .Some(if strong { fill(s) } else { tint(s, 0.07) }), hover_bg: .Some(if strong { accent(s) } else { tint(s, 0.13) }), pressed_bg: .Some(if strong { fill(s) } else { tint(s, 0.18) })
+        bg: .Some(if strong { fill(s) } else { tint(s, 0.07) }), hover_bg: .Some(if strong { fill_hover(s) } else { tint(s, 0.13) }), pressed_bg: .Some(if strong { fill(s) } else { tint(s, 0.18) })
         radius: 6.0, pad: ui.Insets { left: 7.0, right: 10.0 }
     })
     v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed(h), gap: 4.0, align: .Center }) { mut v =>
@@ -316,13 +337,13 @@ fn entry(s: App, mut v: ui.View<Msg>, i: u64) {
 }
 
 fn nav(s: App, mut v: ui.View<Msg>, name: str, label: str, side: str, on: bool, msg: Msg) {
-    let st = v.style(ui.Style { bg: .Some(if on { fill(s) } else { ui.Color.clear() }), hover_bg: .Some(if on { fill(s) } else { tint(s, 0.07) }), radius: 5.0, pad: ui.Insets { left: 8.0, right: 8.0 } })
+    let st = v.style(ui.Style { bg: .Some(if on { chosen(s) } else { ui.Color.clear() }), hover_bg: .Some(if on { chosen_hover(s) } else { tint(s, 0.07) }), radius: 5.0, pad: ui.Insets { left: 8.0, right: 8.0 } })
     v.row("nav", ui.Box { style: st, h: .Fixed(27.0), gap: 7.0, align: .Center }) { mut v =>
-        icon(mut v, "i", name, 11.5, if on { on_color() } else { soft(s) })
+        icon(mut v, "i", name, 11.5, if on { accent(s) } else { soft(s) })
         let f = font(12.5, if on { ui.FACE_MEDIUM } else { ui.FACE_REGULAR })
         let text = cut(mut v, label, s.side_w() - 62.0 - side.len().to_f32() * 7.0, f)
-        v.text("t", text, v.style(ui.Style { color: .Some(if on { on_color() } else { soft(s) }), font: f }))
-        if !side.is_empty() { v.spacer("s", .Fill, .Hug); v.text("n", side, text_style(mut v, if on { on_color() } else { muted(s) }, 11.5, ui.FACE_TABULAR_MONO)) }
+        v.text("t", text, v.style(ui.Style { color: .Some(if on { ink(s) } else { soft(s) }), font: f }))
+        if !side.is_empty() { v.spacer("s", .Fill, .Hug); v.text("n", side, text_style(mut v, if on { soft(s) } else { muted(s) }, 11.5, ui.FACE_TABULAR_MONO)) }
     }
     v.on_click(msg.clone())
     v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
@@ -339,8 +360,7 @@ fn badge_color(name: str) -> ui.Color {
 }
 
 fn badge(s: App, mut v: ui.View<Msg>, key: str, name: str, size: f32, ring: bool) {
-    let ring_color = if s.light { ink(s) } else { on_color() }
-    let st = v.style(ui.Style { bg: .Some(badge_color(name)), radius: size * 0.2, border: .Some(if ring { ring_color } else { ui.Color.clear() }), border_w: 2.0 })
+    let st = v.style(ui.Style { bg: .Some(badge_color(name)), radius: size * 0.2, border: .Some(if ring { on_color() } else { ui.Color.clear() }), border_w: 2.0 })
     v.col(key, ui.Box { style: st, w: .Fixed(size), h: .Fixed(size), align: .Center, justify: .Center }) { mut v => v.text("t", initials(name), text_style(mut v, on_color(), size * 0.38, ui.FACE_SEMIBOLD)) }
 }
 
@@ -348,10 +368,12 @@ fn badge(s: App, mut v: ui.View<Msg>, key: str, name: str, size: f32, ring: bool
 fn rail(s: App, mut v: ui.View<Msg>) {
     let st = v.style(ui.Style { bg: .Some(rail_bg(s)) })
     v.col("rail", ui.Box { style: st, w: .Fixed(RAIL_W), h: .Fill, align: .Center, gap: 10.0 }) { mut v =>
-        v.spacer("lights", .Fill, .Fixed(TOP_H - 10.0))
+        // Behind the window's own buttons, so its red one isn't lost on a red strip.
+        let top = box_style(mut v, panel(s))
+        v.rect("lights", ui.Box { style: top, h: .Fixed(TOP_H) })
         let on = s.at_home()
-        let hs = v.style(ui.Style { bg: .Some(if on { fill(s) } else { tint(s, 0.07) }), hover_bg: .Some(if on { fill(s) } else { tint(s, 0.14) }), radius: 8.0 })
-        v.col("home", ui.Box { style: hs, w: .Fixed(40.0), h: .Fixed(40.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", "square.grid.2x2", 15.0, if on { on_color() } else { ink(s) }) }
+        let hs = v.style(ui.Style { bg: .Some(if on { rail_on(s) } else { white_tint(0.10) }), hover_bg: .Some(if on { rail_on(s) } else { white_tint(0.18) }), radius: 8.0 })
+        v.col("home", ui.Box { style: hs, w: .Fixed(40.0), h: .Fixed(40.0), align: .Center, justify: .Center }) { mut v => icon(mut v, "i", "square.grid.2x2", 15.0, if on { on_color() } else { rail_ink(s) }) }
         v.on_click(.Home)
         v.describe_label("All clusters")
         v.spacer("break", .Fixed(1.0), .Fixed(14.0))
@@ -367,8 +389,8 @@ fn rail(s: App, mut v: ui.View<Msg>) {
         }
         v.col("look", ui.Box { w: .Fixed(RAIL_W), align: .Center, gap: 4.0, pad: ui.Insets { bottom: 10.0 } }) { mut v =>
             // A Mac has this in the app's menu.
-            if std.os.windows() { tool(s, mut v, "about", "info.circle", "About Bloodlens", muted(s), .About, .Right) }
-            tool(s, mut v, "theme", if s.light { "moon" } else { "sun.max" }, if s.light { "Dark theme" } else { "Light theme" }, muted(s), .UseTheme(!s.light), .Right)
+            if std.os.windows() { tool(s, mut v, "about", "info.circle", "About Bloodlens", rail_ink(s), .About, .Right) }
+            tool(s, mut v, "theme", if s.light { "moon" } else { "sun.max" }, if s.light { "Dark theme" } else { "Light theme" }, rail_ink(s), .UseTheme(!s.light), .Right)
         }
     }
 }
@@ -442,7 +464,7 @@ fn cluster_row(s: App, mut v: ui.View<Msg>, i: u64, at: (u64, u64), name_w: f32,
     let shown = s.display(t.clone())
     let on = i == s.pick
     let mine = t == s.at
-    let st = v.style(ui.Style { bg: .Some(if on { tint(s, 0.10) } else { ui.Color.clear() }), hover_bg: .Some(tint(s, if on { 0.12 } else { 0.05 })), radius: 7.0, pad: ui.Insets.xy(10.0, 0.0) })
+    let st = v.style(ui.Style { bg: .Some(if on { chosen(s) } else { ui.Color.clear() }), hover_bg: .Some(if on { chosen_hover(s) } else { tint(s, 0.05) }), radius: 7.0, pad: ui.Insets.xy(10.0, 0.0) })
     v.row_ix(i, ui.Box { style: st, h: .Fixed(PICK_H), align: .Center }) { mut v =>
         v.row("name", ui.Box { w: .Fixed(name_w), gap: 11.0, align: .Center }) { mut v =>
             badge(s, mut v, "b", shown, 30.0, false)
@@ -513,7 +535,7 @@ fn search(s: App, mut v: ui.View<Msg>, w: f32) -> ui.FieldSpec {
 fn problem(s: App, mut v: ui.View<Msg>, key: str, text: str) {
     let st = v.style(ui.Style { bg: .Some(error_bg(s)), border: .Some(error_edge(s)), border_w: 1.0, radius: 7.0, pad: ui.Insets.xy(12.0, 9.0), fade_enter: true })
     v.row(key, ui.Box { style: st, gap: 8.0 }) { mut v =>
-        icon(mut v, "i", "exclamationmark.triangle.fill", 11.5, tone_color(s, .Bad))
+        icon(mut v, "i", "exclamationmark.triangle.fill", 11.5, tone_mark(s, .Bad))
         v.text("t", text, v.style(ui.Style { color: .Some(error_ink(s)), font: font(12.5, ui.FACE_REGULAR) }))
         v.describe_live_polite()
     }
@@ -525,7 +547,7 @@ fn cloud_problems(s: App, mut v: ui.View<Msg>) {
     let n = s.cloud_notes.len()
     v.col("e", ui.Box { style: st }) { mut v =>
         v.row("top", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-            icon(mut v, "i", "exclamationmark.triangle.fill", 11.5, tone_color(s, .Bad))
+            icon(mut v, "i", "exclamationmark.triangle.fill", 11.5, tone_mark(s, .Bad))
             if n == 1 { cloud_problem(s, mut v, s.cloud_notes[0]) } else {
                 v.text("t", "$n problems in the cloud search", v.style(ui.Style { color: .Some(error_ink(s)), font: font(12.5, ui.FACE_REGULAR) }))
                 chip(s, mut v, "show", if s.cloud_open { "chevron.down" } else { "chevron.right" }, if s.cloud_open { "Hide" } else { "Show" }, false, .ShowCloudNotes, 22.0)
@@ -907,8 +929,8 @@ fn table(s: App, mut v: ui.View<Msg>, w: f32) {
             let r = s.shown[i]
             let on = !s.sel.is_empty() && s.rows[r].uid == s.sel
             let hot = s.rows[r].touched != 0 && s.mono < s.rows[r].touched + FLASH_NS
-            let bg = if on { tint(s, 0.13) } else if hot { tone_color(s, .Busy).with_alpha(0.16) } else { ui.Color.clear() }
-            let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(if on { tint(s, 0.16) } else { tint(s, 0.04) }), pad: ui.Insets.xy(12.0, 0.0) })
+            let bg = if on { chosen(s) } else if hot { tone_color(s, .Busy).with_alpha(0.16) } else { ui.Color.clear() }
+            let st = v.style(ui.Style { bg: .Some(bg), hover_bg: .Some(if on { chosen_hover(s) } else { tint(s, 0.04) }), pad: ui.Insets.xy(12.0, 0.0) })
             v.row_ix(i, ui.Box { style: st, h: .Fixed(ROW_H), align: .Center }) { mut v =>
                 check(s, mut v, s.marks.len() > 0 && s.marked(s.rows[r].uid), false, "Mark ${s.rows[r].name}", .Mark(r))
                 for pos in 0..s.order.len() {
@@ -943,7 +965,7 @@ fn table(s: App, mut v: ui.View<Msg>, w: f32) {
 
 /// A tick box. `some` shows a dash, for a list with only part of it ticked.
 fn check(s: App, mut v: ui.View<Msg>, on: bool, some: bool, label: str, msg: Msg) {
-    let box = v.style(ui.Style { bg: .Some(if on || some { fill(s) } else { ui.Color.clear() }), border: .Some(if on || some { fill(s) } else { tint(s, 0.28) }), border_w: 1.0, radius: 3.5, hover_bg: .Some(if on || some { accent(s) } else { tint(s, 0.12) }) })
+    let box = v.style(ui.Style { bg: .Some(if on || some { fill(s) } else { ui.Color.clear() }), border: .Some(if on || some { fill(s) } else { tint(s, 0.28) }), border_w: 1.0, radius: 3.5, hover_bg: .Some(if on || some { fill_hover(s) } else { tint(s, 0.12) }) })
     v.col("check", ui.Box { w: .Fixed(CHECK_W), h: .Fixed(22.0), justify: .Center }) { mut v =>
         v.col("b", ui.Box { style: box, w: .Fixed(14.0), h: .Fixed(14.0), align: .Center, justify: .Center }) { mut v => if on { icon(mut v, "i", "checkmark", 8.0, on_color()) } else if some { icon(mut v, "i", "minus", 8.0, on_color()) } }
     }
@@ -973,13 +995,13 @@ fn bricks(s: App, mut v: ui.View<Msg>, ready: str, r: Row, plain: ui.StyleId, av
     }
     v.row("b", ui.Box { gap, pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
         for i in 0..want {
-            let st = v.style(ui.Style { bg: .Some(if i < have { tone_color(s, .Ok) } else if done { muted(s) } else { tone_color(s, .Busy) }), radius: 2.0 })
+            let st = v.style(ui.Style { bg: .Some(if i < have { tone_mark(s, .Ok) } else if done { muted(s) } else { tone_mark(s, .Busy) }), radius: 2.0 })
             v.col_ix(i, ui.Box { style: st, w: .Fixed(size), h: .Fixed(size) }) { mut _v => () }
         }
     }
 }
 
-/// Freelens's colored bar. It turns orange while changes are allowed, so that can't be missed.
+/// The colored bar. It turns orange while changes are allowed, so that can't be missed.
 fn footer(s: App, mut v: ui.View<Msg>) {
     let st = v.style(ui.Style { bg: .Some(if s.unlocked { footer_warn(s) } else { footer_ok(s) }), pad: ui.Insets.xy(14.0, 0.0) })
     let small = text_style(mut v, on_color(), 11.5, ui.FACE_REGULAR)
@@ -1029,7 +1051,7 @@ fn health_page(s: App, mut v: ui.View<Msg>, w: f32) {
             let r = s.warns[s.warns.len() - 1 - n].clone()
             let card = v.style(ui.Style { bg: .Some(panel(s)), radius: 7.0, pad: ui.Insets.xy(12.0, 8.0) })
             v.row_at("warn", n, ui.Box { style: card, gap: 10.0 }) { mut v =>
-                icon(mut v, "i", "exclamationmark.triangle.fill", 11.5, tone_color(s, .Busy))
+                icon(mut v, "i", "exclamationmark.triangle.fill", 11.5, tone_mark(s, .Busy))
                 v.col("t", ui.Box { w: .Fixed(room - 52.0), gap: 2.0 }) { mut v =>
                     let top = cut(mut v, "${named(s.warn_cols, r.cells, "Reason")}  ${named(s.warn_cols, r.cells, "Object")}  ${r.ns}", room - 60.0, font(12.5, ui.FACE_MEDIUM))
                     v.text("a", top, text_style(mut v, ink(s), 12.5, ui.FACE_MEDIUM))
@@ -1057,7 +1079,7 @@ fn gauge(s: App, mut v: ui.View<Msg>, i: u64, w: f32) {
                     let n = g.counts[t.index()]
                     if n == 0 || total == 0 { continue }
                     let to = from + turn * n.to_f32() / total.to_f32()
-                    c.arc(mid, 40.0, from, to, ui.canvas.StrokeStyle { width: 7.0, ink: if t is .None { muted(s) } else { tone_color(s, t) } })
+                    c.arc(mid, 40.0, from, to, ui.canvas.StrokeStyle { width: 7.0, ink: tone_mark(s, t) })
                     from = to
                 }
             }
@@ -1131,10 +1153,10 @@ fn drawer(s: App, mut v: ui.View<Msg>, w: f32) {
 
 fn tab(s: App, mut v: ui.View<Msg>, key: str, name: str, label: str, t: Tab) {
     let on = s.tab == t
-    let st = v.style(ui.Style { bg: .Some(if on { fill(s) } else { ui.Color.clear() }), hover_bg: .Some(if on { fill(s) } else { tint(s, 0.08) }), radius: 6.0, pad: ui.Insets { left: 7.0, right: 10.0 } })
+    let st = v.style(ui.Style { bg: .Some(if on { chosen(s) } else { ui.Color.clear() }), hover_bg: .Some(if on { chosen_hover(s) } else { tint(s, 0.08) }), radius: 6.0, pad: ui.Insets { left: 7.0, right: 10.0 } })
     v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed(28.0), gap: 4.0, align: .Center }) { mut v =>
-        icon(mut v, "i", name, 11.0, if on { on_color() } else { soft(s) })
-        v.text("t", label, text_style(mut v, if on { on_color() } else { soft(s) }, 12.5, ui.FACE_MEDIUM))
+        icon(mut v, "i", name, 11.0, if on { accent(s) } else { soft(s) })
+        v.text("t", label, text_style(mut v, if on { ink(s) } else { soft(s) }, 12.5, ui.FACE_MEDIUM))
     }
     v.on_click(.Show(t))
     v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
@@ -1307,7 +1329,7 @@ fn text_pane(s: App, mut v: ui.View<Msg>) {
     let at = ui.ListAt { first, end, anchor: first, top: first.to_f32() * LINE_H - s.text.y, sticky: .None, count: n }
     v.list("text", ui.Box { style: clip, h: .Fill }, at) { mut v =>
         let plain = text_style(mut v, soft(s), TEXT_PT, ui.FACE_MONO)
-        let key = text_style(mut v, tone_color(s, .Done), TEXT_PT, ui.FACE_MONO)
+        let key = text_style(mut v, key_color(s), TEXT_PT, ui.FACE_MONO)
         for i in first..end {
             let p = s.text.rows[i]
             let whole: view str = s.text.lines[p.line]
@@ -1424,7 +1446,7 @@ fn palette(s: App, mut v: ui.View<Msg>) {
             if s.hits.len() == 0 { v.row("none", ui.Box { h: .Fixed(34.0), align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v => v.text("t", "Nothing matches", dim) } }
             for i in first..end {
                 let on = i == s.pal_sel
-                let st = v.style(ui.Style { bg: .Some(if on { tint(s, 0.16) } else { ui.Color.clear() }), hover_bg: .Some(if on { tint(s, 0.18) } else { tint(s, 0.05) }), radius: 8.0, pad: ui.Insets.xy(12.0, 0.0) })
+                let st = v.style(ui.Style { bg: .Some(if on { chosen(s) } else { ui.Color.clear() }), hover_bg: .Some(if on { chosen_hover(s) } else { tint(s, 0.05) }), radius: 8.0, pad: ui.Insets.xy(12.0, 0.0) })
                 v.row_ix(i - first, ui.Box { style: st, h: .Fixed(34.0), align: .Center, gap: 10.0 }) { mut v =>
                     let label = cut(mut v, s.hits[i].label, 340.0, font(13.5, ui.FACE_REGULAR))
                     let side = cut(mut v, key_names(s.hits[i].hint), 150.0, font(12.0, ui.FACE_REGULAR))
@@ -1483,7 +1505,7 @@ fn ask(s: App, mut v: ui.View<Msg>) {
 fn toast(s: App, mut v: ui.View<Msg>) {
     v.col("toast", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 44.0 } }) { mut v =>
         let st = v.style(ui.Style {
-            bg: .Some(if s.toast_bad { toast_bad_bg(s) } else { raised(s) }), border: .Some(if s.toast_bad { error_edge(s) } else { tint(s, 0.10) }), border_w: 1.0, color: .Some(ink(s)), radius: 10.0, pad: ui.Insets.xy(15.0, 9.0)
+            bg: .Some(if s.toast_bad { error_bg(s) } else { raised(s) }), border: .Some(if s.toast_bad { error_edge(s) } else { tint(s, 0.10) }), border_w: 1.0, color: .Some(ink(s)), radius: 10.0, pad: ui.Insets.xy(15.0, 9.0)
             font: font(12.5, ui.FACE_MEDIUM), fade_enter: true, fade_exit: true, enter_dy: 12.0, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.4
         })
         v.row("b", ui.Box { style: st, w: .Hug }) { mut v => v.text("t", s.toast, v.style(ui.Style { color: .Some(ink(s)), font: font(12.5, ui.FACE_MEDIUM) })); v.describe_live_polite() }

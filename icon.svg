@@ -1,26 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- A drop of blood that holds a camera lens. bundle.sh turns this into the app's icon. -->
+  <!-- A drop of blood that holds a camera lens. bundle.sh turns this into the app's icon. icon.ico is the same for Windows. -->
   <defs>
-    <linearGradient id="back" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a4046"/><stop offset="1" stop-color="#15171a"/></linearGradient>
-    <linearGradient id="blood" x1="0.2" y1="0" x2="0.75" y2="1"><stop offset="0" stop-color="#ff6a5e"/><stop offset="0.45" stop-color="#e3262f"/><stop offset="1" stop-color="#8f0d1c"/></linearGradient>
-    <radialGradient id="deep" cx="0.5" cy="0.45" r="0.6"><stop offset="0" stop-color="#0d3b45"/><stop offset="1" stop-color="#04090d"/></radialGradient>
-    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#b9c3c9"/></linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2e2e32"/><stop offset="1" stop-color="#111112"/></linearGradient>
+    <linearGradient id="blood" x1="0.2" y1="0" x2="0.75" y2="1"><stop offset="0" stop-color="#f54748"/><stop offset="0.5" stop-color="#e12631"/><stop offset="1" stop-color="#94151f"/></linearGradient>
   </defs>
   <rect x="100" y="100" width="824" height="824" rx="186" fill="url(#back)"/>
   <rect x="102" y="102" width="820" height="820" rx="184" fill="none" stroke="#ffffff" stroke-opacity="0.14" stroke-width="4"/>
   <path d="M512 176C512 176 262 428 262 606A250 250 0 0 0 762 606C762 428 512 176 512 176Z" fill="url(#blood)"/>
-  <path d="M430 318C366 400 318 482 306 556" fill="none" stroke="#ffffff" stroke-opacity="0.5" stroke-width="26" stroke-linecap="round"/>
-  <circle cx="512" cy="606" r="184" fill="url(#rim)"/>
-  <circle cx="512" cy="606" r="160" fill="#053f3c"/>
-  <g>
-    <path d="M512.0 540.0L569.2 573.0L660.7 625.8A150 150 0 0 0 603.5 487.2Z" fill="#14b8ae" stroke="#053f3c" stroke-width="5" stroke-linejoin="round"/>
-    <path d="M569.2 573.0L569.2 639.0L569.2 744.7A150 150 0 0 0 660.7 625.8Z" fill="#0fa39b" stroke="#053f3c" stroke-width="5" stroke-linejoin="round"/>
-    <path d="M569.2 639.0L512.0 672.0L420.5 724.8A150 150 0 0 0 569.2 744.7Z" fill="#0b8d87" stroke="#053f3c" stroke-width="5" stroke-linejoin="round"/>
-    <path d="M512.0 672.0L454.8 639.0L363.3 586.2A150 150 0 0 0 420.5 724.8Z" fill="#087872" stroke="#053f3c" stroke-width="5" stroke-linejoin="round"/>
-    <path d="M454.8 639.0L454.8 573.0L454.8 467.3A150 150 0 0 0 363.3 586.2Z" fill="#0a8a83" stroke="#053f3c" stroke-width="5" stroke-linejoin="round"/>
-    <path d="M454.8 573.0L512.0 540.0L603.5 487.2A150 150 0 0 0 454.8 467.3Z" fill="#10aaa1" stroke="#053f3c" stroke-width="5" stroke-linejoin="round"/>
+  <circle cx="512" cy="606" r="184" fill="#fff4ee"/>
+  <g fill="#c81a27" stroke="#fff4ee" stroke-width="14" stroke-linejoin="round">
+    <path d="M512.0 540.0L569.2 573.0L660.7 625.8A150 150 0 0 0 603.5 487.2Z"/>
+    <path d="M569.2 573.0L569.2 639.0L569.2 744.7A150 150 0 0 0 660.7 625.8Z"/>
+    <path d="M569.2 639.0L512.0 672.0L420.5 724.8A150 150 0 0 0 569.2 744.7Z"/>
+    <path d="M512.0 672.0L454.8 639.0L363.3 586.2A150 150 0 0 0 420.5 724.8Z"/>
+    <path d="M454.8 639.0L454.8 573.0L454.8 467.3A150 150 0 0 0 363.3 586.2Z"/>
+    <path d="M454.8 573.0L512.0 540.0L603.5 487.2A150 150 0 0 0 454.8 467.3Z"/>
   </g>
-  <polygon points="512.0,540.0 569.2,573.0 569.2,639.0 512.0,672.0 454.8,639.0 454.8,573.0" fill="url(#deep)" stroke="#053f3c" stroke-width="5" stroke-linejoin="round"/>
-  <ellipse cx="452" cy="528" rx="44" ry="25" transform="rotate(-42 452 528)" fill="#ffffff" fill-opacity="0.8"/>
-  <circle cx="574" cy="676" r="13" fill="#ffffff" fill-opacity="0.45"/>
+  <polygon points="512.0,540.0 569.2,573.0 569.2,639.0 512.0,672.0 454.8,639.0 454.8,573.0" fill="#fff4ee"/>
 </svg>

@@ -4,7 +4,7 @@ namespace bloodlens
 fn dock(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let st = v.style(ui.Style { bg: .Some(panel(s)), clip_children: true })
     v.col("dock", ui.Box { style: st, h: .Fixed(h) }) { mut v =>
-        let bar = v.style(ui.Style { bg: .Some(rail_bg(s)), pad: ui.Insets { left: 8.0, right: 8.0 } })
+        let bar = v.style(ui.Style { bg: .Some(bar_bg(s)), pad: ui.Insets { left: 8.0, right: 8.0 } })
         v.row("bar", ui.Box { style: bar, h: .Fixed(DOCK_BAR), gap: 4.0, align: .Center }) { mut v =>
             let tb = s.tab_bar()
             if tb.overflow { tool(s, mut v, "left", "chevron.left", "Earlier tabs", soft(s), .Dock(.TabScroll(-1))) }
@@ -255,7 +255,7 @@ fn edit_pane(s: App, mut v: ui.View<Msg>, n: u64, w: f32) {
     let at = ui.ListAt { first, end, anchor: first, top: first.to_f32() * LINE_H - e.y, sticky: .None, count: e.lines.len() }
     v.list("edit", ui.Box { style: st, h: .Fill }, at) { mut v =>
         let plain = text_style(mut v, ink(s), TEXT_PT, ui.FACE_MONO)
-        let key = text_style(mut v, tone_color(s, .Done), TEXT_PT, ui.FACE_MONO)
+        let key = text_style(mut v, key_color(s), TEXT_PT, ui.FACE_MONO)
         let dim = v.style(ui.Style { color: .Some(muted(s)), font: ui.Font.aligned(TEXT_PT, ui.FACE_MONO, .Right), pad: ui.Insets { right: 12.0 } })
         let mark = box_style(mut v, accent(s).with_alpha(0.35))
         let bar = box_style(mut v, ink(s))

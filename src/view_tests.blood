@@ -257,9 +257,30 @@ test "the details overview scrolls with the wheel" {
 test "the light theme swaps the surfaces and ink" {
     let dark = App {}
     let light = App { light: true }
-    assert canvas(dark).r < 0.2 && ink(dark).r > 0.9
-    assert canvas(light).r > 0.9 && ink(light).r < 0.2
+    assert canvas(dark).r < 0.2 && ink(dark).r > 0.8
+    assert canvas(light).r > 0.8 && ink(light).r < 0.2
     assert panel(light).r > panel(dark).r && soft(light).r < soft(dark).r
+}
+
+/// The luminance of a color, whose parts are linear already.
+fn luminance(c: ui.Color) -> f32 { 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b }
+/// The WCAG contrast of `a` on `b`.
+fn contrast(a: ui.Color, b: ui.Color) -> f32 {
+    let (x, y) = (luminance(a) + 0.05, luminance(b) + 0.05)
+    std.num.max(x, y) / std.num.min(x, y)
+}
+
+test "text can be read on every surface in both themes" {
+    assert contrast(rgb(0xffffff), rgb(0x000000)) > 20.9
+    for s in [App {}, App { light: true }] {
+        for bg in [canvas(s), panel(s), raised(s), well_bg(s), chosen(s)] {
+            for c in [ink(s), soft(s), muted(s), accent(s), key_color(s)] { assert contrast(c, bg) >= 4.5 }
+            for t in TONES { assert contrast(tone_color(s, t), bg) >= 4.5 }
+        }
+        for bg in [fill(s), fill_hover(s), rail_on(s), footer_ok(s), footer_warn(s), tip_bg(s)] { assert contrast(on_color(), bg) >= 4.5 }
+        assert contrast(rail_ink(s), rail_bg(s)) >= 4.5 && contrast(error_ink(s), error_bg(s)) >= 4.5
+        for t in TONES { assert contrast(tone_mark(s, t), panel(s)) >= 3.0 }
+    }
 }
 
 test "focusing the filter tells the app, so its placeholder can go" {
