@@ -17,6 +17,17 @@ fn show(mut w: ui.Scene<Msg>, mut s: App) {
     let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
 }
 
+/// The window wraps `draw` in the app scope, as `main` does.
+fn draw_app(s: App, mut v: ui.View<Msg>) {
+    v.scope("app", { move m => m }) { mut v => draw(s, mut v) }
+}
+
+fn show_app(mut w: ui.Scene<Msg>, mut s: App) {
+    ui.dispatch_with(mut w, mut s, Msg.Tick, draw_app, on_msg)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw_app)
+}
+
 fn click(mut w: ui.Scene<Msg>, mut s: App, path: ui.Id) {
     show(mut w, mut s)
     let (x, y) = middle(w, path)
@@ -536,6 +547,58 @@ test "a long tab strip scrolls with its buttons, and a click still picks a tab" 
     let first = s.tab_bar().first
     click(mut w, mut s, track.child("tab").index(s.docks[first].id))
     assert s.dock == first
+}
+
+test "a long tab shows its full name when the pointer is over it" {
+    let s = ready()
+    s.unlocked = true
+    for i in 0..10 { s.open_term("web-0000$i-long-name", ["true"]) }
+    let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
+    show_app(mut w, mut s)
+    let root = ui.key("app").child("root")
+    let track = page_id(root).child("dock").child("bar").child("tabs").child("track")
+    let first = s.tab_bar().first
+    let tab = track.child("tab").index(s.docks[first].id)
+    let (x, y) = middle(w, tab)
+    w.input_with(mut s, ui.Input.Move { x, y }, draw_app, on_msg)
+    show_app(mut w, mut s)
+    let hint = root.child("tabtip").child("r").child("b")
+    let .Some(hi) = w.slab.shown.find(hint) else { assert false; return }
+    let .Some(ti) = w.slab.shown.find(tab) else { assert false; return }
+    let (h, t) = (w.slab.shown.presented[hi], w.slab.shown.presented[ti])
+    assert h.y + h.h <= t.y && h.x >= 0.0 && h.x + h.w <= 1280.0
+}
+
+test "a live log stops following while you select text" {
+    let s = ready()
+    let id = s.id()
+    s.dock_add(Dock { id, kind: .Log, title: "web", feeds: [Feed { id: 901, who: "" }] })
+    let lines: Vec<str> = []
+    for i in 0..40 { lines.push("2027-01-01T00:00:00.000000Z line $i") }
+    s.apply(.Lines { id: 901, lines: move lines })
+    s.docks[0].text.follow = true
+    s.dock_fit()
+    let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
+    show(mut w, mut s)
+    let list = page_id(ui.key("root")).child("dock").child("panes").child("body").index(s.docks[0].id).child("text")
+    let .Some(li) = w.slab.shown.find(list) else { assert false; return }
+    let r = w.slab.shown.presented[li]
+    let y = r.y + LINE_H / 2.0
+    let x0 = r.x + 16.0
+    let x1 = x0 + s.text_cell() * 4.0
+    let before = s.docks[0].text.y
+    assert s.docks[0].text.follow && before == s.docks[0].text.most(s.log_h())
+    // Hold the mouse down, then let a live line arrive.
+    w.input_with(mut s, ui.Input.Move { x: x0, y }, draw, on_msg)
+    w.input_with(mut s, ui.Input.Down { x: x0, y }, draw, on_msg)
+    assert !s.docks[0].text.follow && s.docks[0].sel_held
+    s.apply(.Lines { id: 901, lines: ["2027-01-01T00:00:01.000000Z newer line"] })
+    show(mut w, mut s)
+    assert s.docks[0].text.y == before
+    // Dragging and releasing still copies the text.
+    w.input_with(mut s, ui.Input.Move { x: x1, y }, draw, on_msg)
+    w.input_with(mut s, ui.Input.Up { x: x1, y }, draw, on_msg)
+    assert s.clip == "line"
 }
 
 test "a mouse can drag a tab to a new place in the dock bar" {

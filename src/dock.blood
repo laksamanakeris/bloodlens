@@ -697,6 +697,7 @@ fn App.dock_do(mut s: App, move m: DockMsg) {
         .Select { spot, extend, clicks } => {
             let n = s.docks[i].text.lines.len()
             if n > 0 {
+                s.docks[i].text.follow = false
                 let line = std.num.min(spot.line, n - 1)
                 let line_len = s.docks[i].text.lines[line].len()
                 let at = std.num.min(spot.at, line_len)
@@ -732,6 +733,7 @@ fn App.dock_do(mut s: App, move m: DockMsg) {
         .SelectAll => {
             let n = s.docks[i].text.lines.len()
             if n > 0 {
+                s.docks[i].text.follow = false
                 s.docks[i].sel_from = .Some(Spot { line: 0, at: 0 })
                 s.docks[i].sel_caret = Spot { line: n - 1, at: s.docks[i].text.lines[n - 1].len() }
                 s.docks[i].sel_held = false

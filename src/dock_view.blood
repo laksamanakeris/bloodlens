@@ -75,6 +75,45 @@ fn dock_tab(s: App, mut v: ui.View<Msg>, i: u64, w: f32) {
     v.describe_label(s.docks[i].title)
 }
 
+/// The id of a tab in the dock bar.
+pub fn tab_id(root: ui.Id, d: Dock) -> ui.Id {
+    page_id(root).child("dock").child("bar").child("tabs").child("track").child("tab").index(d.id)
+}
+
+/// The full name of the tab under the pointer, above the dock bar.
+pub fn dock_hint(s: App, mut v: ui.View<Msg>) {
+    if s.docks.len() == 0 { return }
+    let bar = s.tab_bar()
+    let root = v.scope_id()
+    for k in 0..bar.shown {
+        let i = bar.first + k
+        if i >= s.docks.len() { continue }
+        if !v.is_hovered(tab_id(root, s.docks[i])) { continue }
+        let title = s.docks[i].title.clone()
+        let f = font(11.5, ui.FACE_MEDIUM)
+        let wide = v.measure_text(title, f) + 18.0
+        let arrows = if bar.overflow { 28.0 + TAB_GAP } else { 0.0 }
+        let left = s.left_w() + 8.0 + arrows
+        let tx = left + k.to_f32() * (bar.each + TAB_GAP)
+        let x = clamp(tx + (bar.each - wide) / 2.0, 4.0, std.num.max(s.w - wide - 4.0, 4.0))
+        let y = std.num.max(s.h - BAR_H - s.dock_h() - 25.0, 4.0)
+        let st = v.style(ui.Style {
+            overlay: true, blocks_input: false, bg: .Some(tip_bg(s)), border: .Some(line(s)), border_w: 1.0, color: .Some(on_color()), radius: 5.0, pad: ui.Insets.xy(8.0, 0.0)
+            font: f, fade_enter: true
+        })
+        v.col("tabtip", ui.Box { h: .Fill }) { mut v =>
+            v.spacer("y", .Fixed(1.0), .Fixed(y))
+            v.row("r", ui.Box { h: .Fixed(23.0) }) { mut v =>
+                v.spacer("x", .Fixed(x), .Fixed(1.0))
+                v.row("b", ui.Box { style: st, w: .Fixed(wide), h: .Fixed(23.0), align: .Center }) { mut v =>
+                    v.text("t", title, v.style(ui.Style { color: .Some(on_color()), font: f }))
+                }
+            }
+        }
+        return
+    }
+}
+
 /// `m` for tab `i`, which may be the half that isn't active.
 fn App.to_tab(s: App, i: u64, move m: DockMsg) -> Msg { if i == s.dock { .Dock(move m) } else { .DockAt(s.docks[i].id, move m) } }
 

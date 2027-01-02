@@ -94,6 +94,7 @@ pub fn draw(s: App, mut v: ui.View<Msg>) {
     v.stack("root", ui.Box { style: root, h: .Fill }) { mut v =>
         if s.at_home() { home(s, mut v) } else { main_view(s, mut v) }
         edges(s, mut v)
+        if !s.at_home() { dock_hint(s, mut v) }
         if s.menu is .Some(_) { ctx_menu(s, mut v) }
         if !(s.pal is .Closed) { palette(s, mut v) }
         if !(s.ask is .None) { ask(s, mut v) }
