@@ -40,7 +40,7 @@ test "a hint names the keys that Windows has" {
 test "Windows has glyphs for the sun and the moon" {
     assert win_glyph("sun.max") == "\u{E706}" && win_glyph("moon") == "\u{E708}"
     assert win_glyph("chevron.up.2") == "\u{E70E}" && win_glyph("chevron.down.2") == "\u{E70D}"
-    assert win_glyph("arrow.up.right") == "\u{E8A7}"
+    assert win_glyph("arrow.up.right") == "\u{E8A7}" && win_glyph("info.circle") == "\u{E946}"
 }
 
 test "on Windows a terminal's program gets Ctrl+C, and the app gets Ctrl+Shift" {
