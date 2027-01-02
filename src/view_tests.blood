@@ -652,3 +652,19 @@ test "the message of a cloud search opens, scrolls, copies a command and closes"
     click(mut w, mut s, note.child("top").child("x"))
     assert s.cloud_notes.len() == 0
 }
+
+test "a long message wraps inside the window, above the belt" {
+    let s = ready()
+    s.update(.Row(0))
+    s.open_security()
+    s.say("${s.toast} ${s.toast}", true)
+    for wide in [1280.0f32, 860.0f32] {
+        s.update(.Sized(wide, 800.0))
+        let w = ui.Scene.open<Msg>(4096, wide, 800.0)
+        show(mut w, mut s)
+        let .Some(i) = w.slab.shown.find(ui.key("root").child("toast").child("b")) else { assert false; return }
+        let r = w.slab.shown.presented[i]
+        assert r.x >= 0.0 && r.x + r.w <= wide && r.h > 40.0
+        assert s.belt_on() && r.y + r.h <= 800.0 - BAR_H - BELT_H - BELT_GAP
+    }
+}

@@ -2030,11 +2030,15 @@ fn ask(s: App, mut v: ui.View<Msg>) {
 }
 
 fn toast(s: App, mut v: ui.View<Msg>) {
-    v.col("toast", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: 44.0 } }) { mut v =>
+    let f = font(12.5, ui.FACE_MEDIUM)
+    // A long message wraps, and none covers the belt.
+    let w = std.num.min(v.measure_text(s.toast, f) + 1.0, v.width() - 120.0)
+    let low = if s.docks.len() == 0 && !s.at_home() { std.num.max(s.belt_h() + BAR_H, 44.0) } else { 44.0 }
+    v.col("toast", ui.Box { h: .Fill, align: .Center, justify: .End, pad: ui.Insets { bottom: low } }) { mut v =>
         let st = v.style(ui.Style {
             bg: .Some(if s.toast_bad { fill(s) } else { raised(s) }), border: .Some(if s.toast_bad { fill(s) } else { line(s) }), border_w: 1.0, radius: 10.0, pad: ui.Insets.xy(15.0, 9.0)
-            font: font(12.5, ui.FACE_MEDIUM), fade_enter: true, fade_exit: true, enter_dy: 12.0, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.4
+            font: f, overlay: true, blocks_input: false, fade_enter: true, fade_exit: true, enter_dy: 12.0, shadow_blur: 24.0, shadow_dy: 8.0, shadow_alpha: 0.4
         })
-        v.row("b", ui.Box { style: st, w: .Hug }) { mut v => v.text("t", s.toast, v.style(ui.Style { color: .Some(if s.toast_bad { on_color() } else { ink(s) }), font: font(12.5, ui.FACE_MEDIUM) })); v.describe_live_polite() }
+        v.row("b", ui.Box { style: st, w: .Hug }) { mut v => v.text_box("t", s.toast, .Fixed(w), .Hug, v.style(ui.Style { color: .Some(if s.toast_bad { on_color() } else { ink(s) }), font: f })); v.describe_live_polite() }
     }
 }
