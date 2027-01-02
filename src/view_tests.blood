@@ -586,24 +586,41 @@ test "a live log stops following while you select text" {
     let y = r.y + LINE_H / 2.0
     let x0 = r.x + 16.0
     let x1 = x0 + s.text_cell() * 4.0
+    let x2 = x0 + s.text_cell() * 10.0
     let before = s.docks[0].text.y
     assert s.docks[0].text.follow && before == s.docks[0].text.most(s.log_h())
     // A plain click selects nothing and leaves the log following.
-    w.input_with(mut s, ui.Input.Move { x: x0, y }, draw, on_msg)
-    w.input_with(mut s, ui.Input.Down { x: x0, y }, draw, on_msg)
+    w.input_with(mut s, ui.Input.Move { x: x2, y }, draw, on_msg)
+    w.input_with(mut s, ui.Input.Down { x: x2, y }, draw, on_msg)
     assert s.docks[0].text.follow && s.docks[0].sel_held
-    w.input_with(mut s, ui.Input.Up { x: x0, y }, draw, on_msg)
+    w.input_with(mut s, ui.Input.Up { x: x2, y }, draw, on_msg)
     assert s.docks[0].text.follow
+    s.apply(.Lines { id: 901, lines: ["2027-01-01T00:00:00.500000Z clicked line"] })
+    show(mut w, mut s)
+    let clicked = s.docks[0].text.y
+    assert s.docks[0].text.follow && clicked > before && clicked == s.docks[0].text.most(s.log_h())
     // Dragging stops following, so a live line does not move the view.
+    w.input_with(mut s, ui.Input.Move { x: x0, y }, draw, on_msg)
     w.input_with(mut s, ui.Input.Down { x: x0, y }, draw, on_msg)
     w.input_with(mut s, ui.Input.Move { x: x1, y }, draw, on_msg)
     assert !s.docks[0].text.follow && s.docks[0].sel_held
+    let held = s.docks[0].text.y
     s.apply(.Lines { id: 901, lines: ["2027-01-01T00:00:01.000000Z newer line"] })
     show(mut w, mut s)
-    assert s.docks[0].text.y == before
+    assert s.docks[0].text.y == held
     // Releasing still copies the text.
     w.input_with(mut s, ui.Input.Up { x: x1, y }, draw, on_msg)
     assert s.clip == "line"
+    // A plain click clears the selection, and the log follows again.
+    w.input_with(mut s, ui.Input.Move { x: x2, y }, draw, on_msg)
+    w.input_with(mut s, ui.Input.Down { x: x2, y }, draw, on_msg)
+    w.input_with(mut s, ui.Input.Up { x: x2, y }, draw, on_msg)
+    let resumed = s.docks[0].text.y
+    assert s.docks[0].text.follow && s.docks[0].sel_span() is .None
+    assert resumed > held && resumed == s.docks[0].text.most(s.log_h())
+    s.apply(.Lines { id: 901, lines: ["2027-01-01T00:00:02.000000Z newest line"] })
+    show(mut w, mut s)
+    assert s.docks[0].text.y > resumed && s.docks[0].text.y == s.docks[0].text.most(s.log_h())
 }
 
 test "a mouse can drag a tab to a new place in the dock bar" {
