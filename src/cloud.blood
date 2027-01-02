@@ -199,7 +199,7 @@ pub fn cloud_help(cloud: str, bad: Vec<(str, str)>) -> Vec<CloudNote> {
 
 fn App.find_clouds(mut s: App) {
     if s.seeking.len() > 0 { return }
-    s.cloud_notes.clear(); s.cloud_count = 0; s.cloud_none = 0
+    s.cloud_notes.clear(); s.cloud_open = false; s.cloud_count = 0; s.cloud_none = 0
     for c in CLOUDS {
         let id = s.id()
         s.seeking.push((id, c.0.clone()))

@@ -64,6 +64,7 @@ pub enum Msg {
     AddFiles
     Added(Vec<str>)
     FindClouds
+    ShowCloudNotes
     CloseCloudNotes
     CopyCmd(str)
     RemoveFile(u64)
@@ -247,6 +248,7 @@ pub struct App {
     /// Searches of a cloud that still run, and what went wrong in the last ones.
     seeking: Vec<(u64, str)> = []
     cloud_notes: Vec<CloudNote> = []
+    cloud_open: bool = false
     cloud_count: u64 = 0
     cloud_none: u64 = 0
     pins: Vec<Target> = []
@@ -1400,6 +1402,7 @@ pub fn App.update(mut s: App, move msg: Msg) {
             s.save = true
         }
         .FindClouds => s.find_clouds()
+        .ShowCloudNotes => s.cloud_open = !s.cloud_open
         .CloseCloudNotes => s.cloud_notes.clear()
         .CopyCmd(t) => { s.clip = move t; s.say("Copied", false) }
         // Only the app's own list changes: the file on disk is never touched.
