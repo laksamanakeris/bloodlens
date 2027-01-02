@@ -136,6 +136,8 @@ pub enum Msg {
     Entry(str)
     Reveal
     Copy
+    /// Copies the name of the selected row.
+    CopyName
     OpenPal(Pal)
     Query(str)
     PalMove(i64)
@@ -405,6 +407,14 @@ pub struct App {
     split: Vec<u64> = []
     dock_folded: bool = false
     dock_full: bool = false
+    /// First tab shown when the tab strip has more tabs than fit.
+    tab_first: u64 = 0
+    tab_wheel: f32 = 0.0
+    /// The tab being dragged to a new place, where the pointer started, and the order before.
+    tab_drag: Option<u64> = .None
+    tab_start_x: f32 = 0.0
+    tab_moved: bool = false
+    tab_before: Vec<u64> = []
 
     /// For the main loop to act on.
     out: Vec<Cmd> = []
@@ -1253,7 +1263,7 @@ priv fn App.find(mut s: App) {
                 if s.pal is .Actions && s.marks.len() < 2 {
                     if k.has_pods() { all.push(Hit { label: "Show logs", hint: "L", act: .Logs }) }
                     if k.group != "local" && k.resource != "charts" { all.push(Hit { label: "Show YAML", hint: "Y", act: .Show(.Yaml) }) }
-                    all.push(Hit { label: "Copy its name", hint: "⌘C", act: .Copy })
+                    all.push(Hit { label: "Copy its name", hint: "⌘C", act: .CopyName })
                 }
                 for d in deeds(k) {
                     if s.marks.len() > 1 { if d.is_bulk() { all.push(Hit { label: "${d.label()} ${s.marks.len()} ${lower(plural(k.kind))}", hint: d.key_hint(), act: .Ask(d) }) } }
@@ -1577,6 +1587,10 @@ pub fn App.update(mut s: App, move msg: Msg) {
                 else if s.selected() is .Some(i) { s.rows[i].name.clone() } else { "" }
             if !s.clip.is_empty() { s.say("Copied", false) }
         }
+        .CopyName => {
+            s.clip = if s.selected() is .Some(i) { s.rows[i].name.clone() } else { "" }
+            if !s.clip.is_empty() { s.say("Copied", false) }
+        }
 
         .OpenPal(p) => {
             if s.at_home() { return }
@@ -1790,6 +1804,12 @@ priv fn App.leave(mut s: App) {
     s.relisting = false
     s.table = 0
     s.sel = ""
+    s.tab_first = 0
+    s.tab_wheel = 0.0
+    s.tab_drag = .None
+    s.tab_moved = false
+    s.tab_start_x = 0.0
+    s.tab_before.clear()
 }
 
 /// What to do about a failed connection, then the first line of kubectl's own words.

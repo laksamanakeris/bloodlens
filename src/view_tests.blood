@@ -457,3 +457,104 @@ test "a column header sorts on click and moves on drag" {
     w.input_with(mut s, ui.Input.Up { x: 1150.0, y }, draw, on_msg)
     assert s.order[s.order.len() - 1] == 0 && s.settings().orders.len() == 1
 }
+
+test "a mouse can select log text and copies it on release" {
+    let s = ready()
+    let id = s.id()
+    s.dock_add(Dock { id, kind: .Log, title: "web" })
+    let n = s.docks.len() - 1
+    s.docks[n].text.push("w-1  hello world"); s.docks[n].heads.push(0)
+    s.docks[n].text.push("w-1  second line"); s.docks[n].heads.push(0)
+    s.docks[n].text.follow = true
+    s.dock_fit()
+    let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
+    show(mut w, mut s)
+    let list = page_id(ui.key("root")).child("dock").child("panes").child("body").index(s.docks[n].id).child("text")
+    let .Some(li) = w.slab.shown.find(list) else { assert false; return }
+    let r = w.slab.shown.presented[li]
+    let y = r.y + LINE_H / 2.0
+    let x0 = r.x + 16.0 + s.text_cell() * 5.0
+    let x1 = r.x + 16.0 + s.text_cell() * 10.0
+    w.input_with(mut s, ui.Input.Move { x: x0, y }, draw, on_msg)
+    w.input_with(mut s, ui.Input.Down { x: x0, y }, draw, on_msg)
+    w.input_with(mut s, ui.Input.Move { x: x1, y }, draw, on_msg)
+    w.input_with(mut s, ui.Input.Up { x: x1, y }, draw, on_msg)
+    assert s.clip == "hello" && s.toast == "Copied"
+    show(mut w, mut s)
+    assert w.slab.shown.find(list.index(0).child("sel")) is .Some(_)
+}
+
+test "the go to bottom button jumps a log to its latest line" {
+    let s = ready()
+    let id = s.id()
+    s.dock_add(Dock { id, kind: .Log, title: "web" })
+    let n = s.docks.len() - 1
+    for i in 0..60 { s.docks[n].text.push("line $i"); s.docks[n].heads.push(0) }
+    s.docks[n].text.follow = true
+    s.dock_fit()
+    let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
+    show(mut w, mut s)
+    let body = page_id(ui.key("root")).child("dock").child("panes").child("body").index(s.docks[n].id)
+    let list = body.child("text")
+    let .Some(li) = w.slab.shown.find(list) else { assert false; return }
+    let r = w.slab.shown.presented[li]
+    w.input_with(mut s, ui.Input.Wheel { x: r.x + r.w / 2.0, y: r.y + r.h / 2.0, dy: -160.0 }, draw, on_msg)
+    show(mut w, mut s)
+    assert !s.docks[n].text.follow
+    click(mut w, mut s, body.child("tools").child("bottom"))
+    assert s.docks[n].text.follow && s.docks[n].text.y == s.docks[n].text.most(s.log_h())
+}
+
+test "the footer shows the version on both pages" {
+    let s = ready()
+    let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
+    show(mut w, mut s)
+    let ver = ui.key("root").child("whole").child("foot").child("ver")
+    assert w.slab.shown.find(ver) is .Some(_)
+    let home = App {}
+    show(mut w, mut home)
+    let hv = ui.key("root").child("home").child("mid").child("foot").child("ver")
+    assert w.slab.shown.find(hv) is .Some(_)
+}
+
+test "a long tab strip scrolls with its buttons, and a click still picks a tab" {
+    let s = ready()
+    s.unlocked = true
+    for i in 0..10 { s.open_term("tab-$i", ["true"]) }
+    let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
+    show(mut w, mut s)
+    let bar = page_id(ui.key("root")).child("dock").child("bar")
+    let before = s.tab_first
+    assert before > 0
+    click(mut w, mut s, bar.child("left"))
+    assert s.tab_first < before
+    let track = bar.child("tabs").child("track")
+    let .Some(tr) = w.slab.shown.find(track) else { assert false; return }
+    let .Some(ri) = w.slab.shown.find(bar.child("right")) else { assert false; return }
+    assert w.slab.shown.presented[tr].x < w.slab.shown.presented[ri].x
+    // Tabs in the visible part can still be picked with a click.
+    let first = s.tab_bar().first
+    click(mut w, mut s, track.child("tab").index(s.docks[first].id))
+    assert s.dock == first
+}
+
+test "a mouse can drag a tab to a new place in the dock bar" {
+    let s = ready()
+    s.unlocked = true
+    for t in ["one", "two", "three"] { s.open_term(t, ["true"]) }
+    let ids = [s.docks[0].id, s.docks[1].id, s.docks[2].id]
+    let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
+    show(mut w, mut s)
+    let track = page_id(ui.key("root")).child("dock").child("bar").child("tabs").child("track")
+    let .Some(i) = w.slab.shown.find(track.child("tab").index(ids[0])) else { assert false; return }
+    let r = w.slab.shown.presented[i]
+    let y = r.y + r.h / 2.0
+    let x0 = r.x + r.w / 2.0
+    let x2 = s.left_w() + 8.0 + s.tab_bar().each * 2.5
+    w.input_with(mut s, ui.Input.Move { x: x0, y }, draw, on_msg)
+    w.input_with(mut s, ui.Input.Down { x: x0, y }, draw, on_msg)
+    w.input_with(mut s, ui.Input.Move { x: x2, y }, draw, on_msg)
+    w.input_with(mut s, ui.Input.Up { x: x2, y }, draw, on_msg)
+    assert s.docks[0].id == ids[1] && s.docks[1].id == ids[2] && s.docks[2].id == ids[0]
+    assert s.docks[s.dock].id == ids[2] && s.tab_drag is .None
+}

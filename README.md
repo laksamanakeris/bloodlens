@@ -145,8 +145,8 @@ If the connection fails, the app stays on this page and shows the cause.
 | Overview | CPU, memory, network, node count and status, health of all workloads, recent warnings. Click Warnings to fold them away |
 | Sidebar | Sections fold. Collapse all and expand all sit above the section list |
 | Details | Charts, containers, probes, conditions, events, certificates, and clickable links to every related object. Links stand out and open on click |
-| Logs | All pods of a workload in one view, by time. Pick a container, find, show times, see the run before a crash, save to a file |
-| Terminals | Tabs for your own shell on this cluster, a pod, a debug container or a node |
+| Logs | All pods of a workload in one view, by time. Pick a container, find, show times, see the run before a crash, go to bottom, select text to copy it, save to a file |
+| Terminals | Tabs for your own shell on this cluster, a pod, a debug container or a node. Drag a tab left or right to reorder, where swapping the split tabs swaps the panes too, and scroll the tab strip when many tabs are open |
 | Changes | Create from a template, edit YAML with colors and undo, see what you changed and revert it, delete, scale, restart, roll back |
 | Jobs and nodes | Run a CronJob now, suspend, resume, cordon, drain |
 | Port forwards | Open a port of a pod or service on this Mac. It reconnects by itself after a rollout |
@@ -160,6 +160,7 @@ If the connection fails, the app stays on this page and shows the cause.
 | Sizes | Drag the edge of the sidebar, the details panel, the tabs below or a column. Drag a column header to move it. Double-click an edge for its usual size. The app remembers them |
 | Appearance | Light and dark themes. Switch from the sun or moon button at the bottom of the left strip, or with ⌘K. The app remembers the choice |
 | About | The version of the app and of Blood, for a problem report. On a Mac, click **Bloodlens**, then **About Bloodlens** in the menu bar. On Windows, click ⓘ at the bottom of the left strip. In a cluster, ⌘K finds it too |
+| App version | The running version sits at the bottom right of the status bar, on the clusters page and inside a cluster |
 | Cluster names | Right-click a pinned cluster, the cluster in the sidebar or a cluster in the list to rename it here or pin/unpin it. The kubeconfig is not changed |
 
 - CPU and memory in tables come from metrics-server.
@@ -185,7 +186,8 @@ If the connection fails, the app stays on this page and shows the cause.
 | ⌘S | Save what the editor holds |
 | ↑ ↓ or j k, Enter, Esc | Move, open, close |
 | o, y, l, s, e | Overview, YAML, logs, shell, edit |
-| ⌘C | Copy the name, or the YAML or log on screen |
+| ⌘C | Copy the selection, the name, or the YAML or log on screen. In a log, ⌘A selects every line |
+| Drag a tab | Move a tab left or right in the dock bar. In a split view, the panes follow the tab order |
 | ⌘⌫ | Delete. Confirm with ⌘Enter |
 
 ## Security

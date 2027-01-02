@@ -6,14 +6,32 @@ fn dock(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     v.col("dock", ui.Box { style: st, h: .Fixed(h) }) { mut v =>
         let bar = v.style(ui.Style { bg: .Some(rail_bg(s)), pad: ui.Insets { left: 8.0, right: 8.0 } })
         v.row("bar", ui.Box { style: bar, h: .Fixed(DOCK_BAR), gap: 4.0, align: .Center }) { mut v =>
-            let each = std.num.max(std.num.min((w - 180.0) / s.docks.len().to_f32() - 4.0, 210.0), 44.0)
-            for i in 0..s.docks.len() { dock_tab(s, mut v, i, each) }
+            let tb = s.tab_bar()
+            if tb.overflow { tool(s, mut v, "left", "chevron.left", "Earlier tabs", soft(s), .Dock(.TabScroll(-1))) }
+            let clip = v.style(ui.Style { clip_children: true })
+            v.row("tabs", ui.Box { style: clip, w: .Fixed(tb.view_w), h: .Fill, align: .Center }) { mut v =>
+                v.row("track", ui.Box { w: .Fixed(tb.view_w), h: .Fill, gap: TAB_GAP, align: .Center }) { mut v =>
+                    for k in 0..tb.shown {
+                        let i = tb.first + k
+                        if i < s.docks.len() { dock_tab(s, mut v, i, tb.each) }
+                    }
+                }
+            }
+            if tb.overflow { tool(s, mut v, "right", "chevron.right", "Later tabs", soft(s), .Dock(.TabScroll(1))) }
             tool(s, mut v, "new", "plus", "New terminal  ⌘T", soft(s), .Dock(.NewTerm))
             v.spacer("s", .Fill, .Hug)
             if s.docks.len() > 1 { toggle(s, mut v, "split", "rectangle.split.2x1", if s.split.len() > 0 { "One tab  ⌘D" } else { "Side by side  ⌘D" }, s.split.len() > 0, .Dock(.Split)) }
             tool(s, mut v, "full", if s.dock_full { "arrow.down.right.and.arrow.up.left" } else { "arrow.up.left.and.arrow.down.right" }, if s.dock_full { "Smaller" } else { "Larger" }, soft(s), .Dock(.Grow))
             tool(s, mut v, "fold", if s.dock_folded { "chevron.up" } else { "chevron.down" }, if s.dock_folded { "Show  ⌘J" } else { "Hide  ⌘J" }, soft(s), .Dock(.Fold))
         }
+        v.on_input_masked(ui.InputMask.of(.Wheel)) { move e => match e.kind {
+            .Wheel { dx, dy, .. } => {
+                if !s.tab_bar().overflow { return .Pass }
+                let d = if std.f32.abs(dx) > std.f32.abs(dy) { dx } else { dy }
+                if d == 0.0 { .Pass } else { .Send(.Dock(.TabWheel(d))) }
+            }
+            _ => .Pass
+        } }
         v.on_drag() { e => match e.kind { .Start => .Some(.Dock(.Hold)), .Move => .Some(.Dock(.Drag(e.dy))), .End => .Some(.Grab("")), _ => .None } }
         if s.dock_folded || s.dock >= s.docks.len() { return }
         v.row("panes", ui.Box { h: .Fill }) { mut v =>
@@ -33,8 +51,10 @@ fn dock_tab(s: App, mut v: ui.View<Msg>, i: u64, w: f32) {
     let front = i == s.dock && !s.dock_folded
     // Both halves of a split look open, and the active one has the color.
     let on = front || (!s.dock_folded && s.split.find_index({ x => x == s.docks[i].id }) is .Some(_))
-    let st = v.style(ui.Style { bg: .Some(if on { panel(s) } else { ui.Color.clear() }), hover_bg: .Some(if on { panel(s) } else { tint(s, 0.06) }), radius: 5.0, pad: ui.Insets { left: 8.0, right: 2.0 } })
-    v.row_at("tab", s.docks[i].id, ui.Box { style: st, w: .Fixed(w), h: .Fixed(26.0), gap: 5.0, align: .Center }) { mut v =>
+    let id = s.docks[i].id
+    let dragging = s.tab_drag == .Some(id) && s.tab_moved
+    let st = v.style(ui.Style { bg: .Some(if dragging { tint(s, 0.14) } else if on { panel(s) } else { ui.Color.clear() }), hover_bg: .Some(if on { panel(s) } else { tint(s, 0.06) }), radius: 5.0, pad: ui.Insets { left: 8.0, right: 2.0 } })
+    v.row_at("tab", id, ui.Box { style: st, w: .Fixed(w), h: .Fixed(26.0), gap: 5.0, align: .Center }) { mut v =>
         icon(mut v, "i", match s.docks[i].kind { .Term => "terminal", .Log => "text.alignleft", .Edit => "pencil" }, 10.5, if front { accent(s) } else { muted(s) })
         let title = cut(mut v, s.docks[i].title, w - 58.0, font(12.0, ui.FACE_REGULAR))
         v.text("t", title, text_style(mut v, if on { ink(s) } else { soft(s) }, 12.0, ui.FACE_REGULAR))
@@ -45,6 +65,12 @@ fn dock_tab(s: App, mut v: ui.View<Msg>, i: u64, w: f32) {
         v.describe_label("Close ${s.docks[i].title}")
     }
     v.on_click(.Dock(.Pick(i)))
+    v.on_drag(|ev: ui.DragEvent| -> Option<Msg> { match ev.kind {
+        .Start => .Some(.Dock(.TabDragStart(i, ev.x)))
+        .Move => .Some(.Dock(.TabDragMove(id, ev.x)))
+        .End => .Some(.Dock(.TabDragEnd(id)))
+        .Cancel => .Some(.Dock(.TabDragCancel))
+    } })
     v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
     v.describe_label(s.docks[i].title)
 }
@@ -86,6 +112,7 @@ fn log_pane(s: App, mut v: ui.View<Msg>, n: u64, w: f32) {
         v.field("find", "Show lines with", d.find, spec, { move t => s.to_tab(n, .Find(move t)) })
         toggle(s, mut v, "ts", "clock", "Times", d.stamps, s.to_tab(n, .Stamps))
         toggle(s, mut v, "old", "clock.arrow.circlepath", "Before the last restart", d.previous, s.to_tab(n, .Previous))
+        tool(s, mut v, "bottom", "arrow.down.to.line", if d.text.follow { "At the latest" } else { "Go to bottom" }, if d.text.follow { muted(s) } else { accent(s) }, s.to_tab(n, .Bottom))
         tool(s, mut v, "copy", "doc.on.doc", "Copy", soft(s), s.to_tab(n, .CopyText))
         tool(s, mut v, "save", "square.and.arrow.down", "Save to a file", soft(s), s.to_tab(n, .SaveLog))
     }
@@ -107,24 +134,76 @@ fn lines_list(s: App, mut v: ui.View<Msg>, tab: u64) {
     let end = std.num.min(first + (s.log_h() / LINE_H).to_u64() + 2, n)
     let clip = v.style(ui.Style { bg: .Some(well_bg(s)), clip_children: true })
     let at = ui.ListAt { first, end, anchor: first, top: first.to_f32() * LINE_H - d.text.y, sticky: .None, count: n }
+    let span = d.sel_span()
+    let cell = s.text_cell()
     v.list("text", ui.Box { style: clip, h: .Fill }, at) { mut v =>
         let plain = text_style(mut v, soft(s), TEXT_PT, ui.FACE_MONO)
         let head = text_style(mut v, tone_color(s, .Done), TEXT_PT, ui.FACE_MONO)
         let bad = text_style(mut v, tone_color(s, .Bad), TEXT_PT, ui.FACE_MONO)
         let good = text_style(mut v, tone_color(s, .Ok), TEXT_PT, ui.FACE_MONO)
         let warn = text_style(mut v, tone_color(s, .Busy), TEXT_PT, ui.FACE_MONO)
+        let mark = box_style(mut v, accent(s).with_alpha(0.35))
         for i in first..end {
             let p = d.text.rows[i]
             let whole: view str = d.text.lines[p.line]
-            let cut_at = if d.diffing { p.from } else { std.num.max(std.num.min(d.heads[p.line], p.to), p.from) }
+            let head_to = if p.line < d.heads.len() { d.heads[p.line] } else { 0 }
+            let cut_at = if d.diffing { p.from } else { std.num.max(std.num.min(head_to, p.to), p.from) }
             let look = if d.diffing { if whole.starts_with("+") { good } else if whole.starts_with("-") { bad } else { plain } } else { match log_tone(whole) { .Bad => bad, .Busy => warn, _ => plain } }
-            v.row_ix(i, ui.Box { h: .Fixed(LINE_H), align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
-                if cut_at > p.from { v.text("h", whole[p.from..cut_at], head) }
-                v.text("v", whole[cut_at..p.to], look)
+            v.stack_ix(i, ui.Box { h: .Fixed(LINE_H) }) { mut v =>
+                if span is .Some((a, b)) {
+                    if p.line >= a.line && p.line <= b.line {
+                        let lo = std.num.max(p.from, if p.line == a.line { a.at } else { 0 })
+                        let hi = std.num.min(p.to, if p.line == b.line { b.at } else { whole.len() })
+                        if hi > lo {
+                            let base = column(whole, p.from)
+                            let c0 = column(whole, lo) - base
+                            let c1 = column(whole, hi) - base
+                            if c1 > c0 { v.row("sel", ui.Box { h: .Fixed(LINE_H) }) { mut v => v.spacer("s", .Fixed(16.0 + c0.to_f32() * cell), .Fill); v.rect("r", ui.Box { style: mark, w: .Fixed((c1 - c0).to_f32() * cell), h: .Fixed(LINE_H) }) } }
+                        }
+                    }
+                }
+                v.row("l", ui.Box { h: .Fixed(LINE_H), align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+                    if cut_at > p.from { v.text("h", whole[p.from..cut_at], head) }
+                    v.text("v", whole[cut_at..p.to], look)
+                }
             }
         }
     }
-    v.on_input_masked(ui.InputMask.of(.Wheel)) { move e => match e.kind { .Wheel { dy, .. } => .Send(s.to_tab(tab, .Wheel(dy))), _ => .Pass } }
+    v.on_input_masked(ui.InputMask.pointer().with(.Wheel).with(.Key)) { move ev =>
+        match log_input(ev, d, cell) {
+            .Some(m) => .Send(s.to_tab(tab, move m)),
+            .None => .Pass,
+        }
+    }
+}
+
+/// The spot under pointer `x`, `y` in the log's text.
+fn log_spot(d: view Dock, x: f32, y: f32, cell: f32) -> Spot {
+    let rows = d.text.rows
+    if rows.len() == 0 { return Spot { line: 0, at: 0 } }
+    let row = std.num.min((std.num.max(y + d.text.y, 0.0) / LINE_H).to_u64(), rows.len() - 1)
+    let p = rows[row]
+    let whole: view str = d.text.lines[p.line]
+    let piece: view str = whole[p.from..p.to]
+    let col = (std.num.max(x - 16.0, 0.0) / cell + 0.5).to_u64()
+    Spot { line: p.line, at: p.from + byte_at(piece, col) }
+}
+
+fn log_input(ev: ui.InputEvent, d: view Dock, cell: f32) -> Option<DockMsg> {
+    match ev.kind {
+        .Down { button, clicks } => if button is .Left { .Some(.Select { spot: log_spot(d, ev.x, ev.y, cell), extend: ev.mods.shift, clicks }) } else { .None }
+        .Move => if d.sel_held { .Some(.SelectTo(log_spot(d, ev.x, ev.y, cell))) } else { .None }
+        .Up { button } => if button is .Left && d.sel_held { .Some(.SelectRelease) } else { .None }
+        .Cancel => if d.sel_held { .Some(.SelectCancel) } else { .None }
+        .Wheel { dy, .. } => .Some(.Wheel(dy))
+        .Key { key, .. } => if ev.mods.cmd {
+            match key {
+                .Char { ch } => if ch == 'c' { .Some(.CopySel) } else if ch == 'a' { .Some(.SelectAll) } else { .None }
+                _ => .None
+            }
+        } else { .None }
+        _ => .None
+    }
 }
 
 /// True when `word` starts a word in `l`, so `ERROR` isn't found in a DNS server's `NOERROR`.

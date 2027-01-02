@@ -110,3 +110,169 @@ test "only a pod without bash gets sh" {
     // The user left bash, after a command that failed or that isn't there.
     assert !no_such_shell(.Some(.Exited(0)), "", false) && !no_such_shell(.Some(.Exited(127)), "bash: foo: command not found", true)
 }
+
+fn log_dock(mut s: App) -> (u64, u64) {
+    let id = s.id()
+    s.dock_add(Dock { id, kind: .Log, title: "web" })
+    let n = s.docks.len() - 1
+    s.docks[n].text.push("w-1  hello world")
+    s.docks[n].text.push("w-1  second line")
+    s.docks[n].text.follow = true
+    s.dock_fit()
+    (n, s.docks[n].id)
+}
+
+test "a log selection copies when the mouse lets go" {
+    let s = ready()
+    let (n, _) = log_dock(mut s)
+    s.out.clear()
+    s.clip = ""
+    s.update(.Dock(.Select { spot: Spot { line: 0, at: 5 }, extend: false, clicks: 1 }))
+    s.update(.Dock(.SelectTo(Spot { line: 0, at: 10 })))
+    assert s.docks[n].selected() == "hello"
+    s.update(.Dock(.SelectRelease))
+    assert s.clip == "hello" && s.toast == "Copied"
+    // A double click takes the word, a triple click the line.
+    s.update(.Dock(.Select { spot: Spot { line: 1, at: 7 }, extend: false, clicks: 2 }))
+    s.update(.Dock(.SelectRelease))
+    assert s.clip == "second"
+    s.update(.Dock(.Select { spot: Spot { line: 1, at: 3 }, extend: false, clicks: 3 }))
+    s.update(.Dock(.SelectRelease))
+    assert s.clip == "w-1  second line"
+    // Command-C in the log copies its selection; the window shortcut copies the selected pod's name.
+    s.update(.Dock(.Select { spot: Spot { line: 0, at: 0 }, extend: false, clicks: 1 }))
+    s.update(.Dock(.SelectTo(Spot { line: 0, at: 11 })))
+    s.clip = ""
+    s.update(.Dock(.CopySel))
+    assert s.clip == "w-1  hello "
+    let r = s.rows.find_index({ x => x.name == "web-10" }) ?? 0
+    s.update(.Row(r))
+    s.clip = ""
+    s.update(.Copy)
+    assert s.clip == "web-10"
+    // With no log selection, Command-C copies the selected pod's name, even with the dock folded.
+    s.update(.Dock(.SelectTo(Spot { line: 0, at: 0 })))
+    s.clip = ""
+    s.update(.Copy)
+    assert s.clip == "web-10"
+    s.update(.Dock(.SelectTo(Spot { line: 0, at: 11 })))
+    s.update(.Dock(.Fold))
+    s.clip = ""
+    s.update(.Copy)
+    assert s.clip == "web-10"
+    // Copy its name copies the name even when the log has a selection.
+    s.clip = ""
+    s.update(.CopyName)
+    assert s.clip == "web-10"
+}
+
+test "a selection survives a late line from another pod" {
+    let s = ready()
+    let id = s.id()
+    s.dock_add(Dock { id, kind: .Log, title: "web", feeds: [Feed { id: 901, who: "a" }, Feed { id: 902, who: "b" }] })
+    s.apply(.Lines { id: 901, lines: ["2027-01-01T00:00:01.000000Z hello world", "2027-01-01T00:00:03.000000Z third"] })
+    s.update(.Dock(.Select { spot: Spot { line: 0, at: 3 }, extend: false, clicks: 1 }))
+    s.update(.Dock(.SelectTo(Spot { line: 0, at: 8 })))
+    s.apply(.Lines { id: 902, lines: ["2027-01-01T00:00:02.000000Z second"] })
+    s.update(.Dock(.SelectRelease))
+    assert s.clip == "hello"
+}
+
+test "a selection follows its line when the oldest lines leave" {
+    let s = ready()
+    let id = s.id()
+    s.dock_add(Dock { id, kind: .Log, title: "web", feeds: [Feed { id: 901, who: "a" }] })
+    let first: Vec<str> = []
+    for i in 0..LOG_KEEP + 2500 {
+        first.push("2027-01-01T00:00:00.${i}Z line $i")
+    }
+    s.apply(.Lines { id: 901, lines: first })
+    let line = s.docks[0].lines.len() - 2
+    s.update(.Dock(.Select { spot: Spot { line, at: 3 }, extend: false, clicks: 1 }))
+    s.update(.Dock(.SelectTo(Spot { line, at: 7 })))
+    let newer: Vec<str> = []
+    for i in 0..2001 { newer.push("2027-01-02T00:00:00Z added $i") }
+    s.apply(.Lines { id: 901, lines: newer })
+    s.update(.Dock(.SelectRelease))
+    assert s.clip == "line"
+}
+
+test "go to bottom returns the log to the latest line" {
+    let s = ready()
+    let (n, _) = log_dock(mut s)
+    let h = s.log_h()
+    for i in 0..30 { s.docks[n].text.push("line $i") }
+    s.docks[n].text.follow = true
+    s.dock_fit()
+    let most = s.docks[n].text.most(h)
+    assert most > 0.0 && s.docks[n].text.y == most
+    s.update(.Dock(.Wheel(-120.0)))
+    assert !s.docks[n].text.follow && s.docks[n].text.y < most
+    s.update(.Dock(.Bottom))
+    assert s.docks[n].text.follow && s.docks[n].text.y == most
+}
+
+test "a long tab strip scrolls and keeps the active tab in view" {
+    let s = ready()
+    s.unlocked = true
+    for i in 0..8 { s.open_term("tab-$i", ["true"]) }
+    let bar = s.tab_bar()
+    assert bar.overflow && bar.shown < 8
+    assert s.dock == 7 && s.tab_first == 8 - bar.shown
+    s.update(.Dock(.Pick(0)))
+    assert s.tab_first == 0
+    s.update(.Dock(.TabScroll(1)))
+    assert s.tab_bar().first > 0
+    s.update(.Dock(.TabScroll(-1)))
+    assert s.tab_bar().first == 0
+    s.update(.Dock(.TabWheel(96.0)))
+    assert s.tab_bar().first > 0
+}
+
+test "a tab can be dragged to another place and a cancelled drag puts it back" {
+    let s = ready()
+    s.unlocked = true
+    for t in ["one", "two", "three"] { s.open_term(t, ["true"]) }
+    let ids = [s.docks[0].id, s.docks[1].id, s.docks[2].id]
+    let bar = s.tab_bar()
+    let x0 = s.left_w() + 8.0 + bar.each * 0.5
+    let x2 = s.left_w() + 8.0 + bar.each * 2.5
+    s.update(.Dock(.TabDragStart(0, x0)))
+    s.update(.Dock(.TabDragMove(ids[0], x2)))
+    assert s.docks[0].id == ids[1] && s.docks[1].id == ids[2] && s.docks[2].id == ids[0]
+    s.update(.Dock(.TabDragEnd(ids[0])))
+    assert s.docks[s.dock].id == ids[2]
+    // Moving a tab back and cancelling keeps the order it had.
+    let x0b = s.left_w() + 8.0 + bar.each * 2.5
+    let x2b = s.left_w() + 8.0 + bar.each * 0.5
+    s.update(.Dock(.TabDragStart(2, x0b)))
+    s.update(.Dock(.TabDragMove(ids[0], x2b)))
+    assert s.docks[0].id == ids[0]
+    s.update(.Dock(.TabDragCancel))
+    assert s.docks[0].id == ids[1] && s.docks[1].id == ids[2] && s.docks[2].id == ids[0]
+}
+
+test "reordering split tabs swaps the panes left and right" {
+    let s = ready()
+    s.unlocked = true
+    for t in ["one", "two"] { s.open_term(t, ["true"]) }
+    let ids = [s.docks[0].id, s.docks[1].id]
+    s.update(.Dock(.Split))
+    assert s.split == [ids[0], ids[1]]
+    let bar = s.tab_bar()
+    let x0 = s.left_w() + 8.0 + bar.each * 0.5
+    let x1 = s.left_w() + 8.0 + bar.each * 1.5
+    s.update(.Dock(.TabDragStart(0, x0)))
+    s.update(.Dock(.TabDragMove(ids[0], x1)))
+    assert s.docks[0].id == ids[1] && s.docks[1].id == ids[0]
+    assert s.split == [ids[1], ids[0]]
+    let all = s.panes()
+    assert all[0].0 == 0 && all[1].0 == 1 && s.docks[all[0].0].id == ids[1]
+    s.update(.Dock(.TabDragEnd(ids[0])))
+    // A cancelled drag puts both the tabs and the panes back.
+    s.update(.Dock(.TabDragStart(1, x1)))
+    s.update(.Dock(.TabDragMove(ids[0], x0)))
+    assert s.split == [ids[0], ids[1]]
+    s.update(.Dock(.TabDragCancel))
+    assert s.docks[0].id == ids[1] && s.split == [ids[1], ids[0]]
+}

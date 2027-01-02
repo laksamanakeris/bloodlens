@@ -429,6 +429,8 @@ fn home(s: App, mut v: ui.View<Msg>) {
             let foot = v.style(ui.Style { bg: .Some(panel(s)), pad: ui.Insets.xy(16.0, 0.0) })
             v.row("foot", ui.Box { style: foot, h: .Fixed(FOOT_H), align: .Center }) { mut v =>
                 v.text("t", "Up and Down to move, Enter to connect. Every connection starts read-only.", text_style(mut v, muted(s), 11.5, ui.FACE_REGULAR))
+                v.spacer("s", .Fill, .Hug)
+                v.text("ver", "Bloodlens $VERSION", text_style(mut v, muted(s), 11.5, ui.FACE_TABULAR_MONO))
             }
         }
     }
@@ -958,6 +960,7 @@ fn footer(s: App, mut v: ui.View<Msg>) {
         if s.forwards.len() > 0 { v.text("open", "${s.forwards.len()} ${if s.forwards.len() == 1 { "port" } else { "ports" }} open", small) }
         if s.marks.len() > 0 { v.text("marks", "${s.marks.len()} marked", small) }
         v.spacer("s", .Fill, .Hug)
+        v.text("ver", "v$VERSION", text_style(mut v, on_color().with_alpha(0.78), 11.5, ui.FACE_TABULAR_MONO))
         let lock = v.style(ui.Style { color: .Some(on_color()), bg: .Some(ui.Color.clear()), hover_bg: .Some(white_tint(0.14)), radius: 4.0, pad: ui.Insets.xy(7.0, 0.0), font: font(11.5, ui.FACE_MEDIUM) })
         icon(mut v, "li", if s.unlocked { "lock.open.fill" } else { "lock.fill" }, 9.5, on_color())
         v.button_box("lock", if s.unlocked { "Changes unlocked" } else { "Read-only" }, .Hug, .Fixed(20.0), lock, if s.unlocked { Msg.Lock } else { Msg.Ask(.Unlock) })

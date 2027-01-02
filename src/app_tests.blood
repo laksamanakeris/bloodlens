@@ -413,3 +413,10 @@ test "one window takes over what another one saved" {
     assert s.sources.len() == 3 && s.sources[1].path == "/b" && s.sources[2].path == "/c"
     assert s.stars.len() == 0 && s.pinned(at("x")) && s.side_w() == 300.0 && s.light
 }
+
+test "the version shown matches package.blood" {
+    provide { std.sys.FsSys, std.sys.SystemFs } {
+        let text = std.sys.Fs.read_text("package.blood")?
+        assert text.contains("version: \"$VERSION\"")
+    }
+}

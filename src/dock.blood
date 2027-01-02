@@ -6,6 +6,10 @@ pub const DOCK_BAR: f32 = 34.0
 pub const DOCK_TOOLS: f32 = 36.0
 /// Room at the left of an editor for line numbers.
 pub const GUTTER: f32 = 46.0
+/// The narrowest a tab in the dock bar gets before the bar scrolls.
+pub const TAB_MIN: f32 = 132.0
+pub const TAB_MAX: f32 = 210.0
+pub const TAB_GAP: f32 = 4.0
 /// Log streams one tab may open at once.
 const FEEDS_MAX: u64 = 30
 
@@ -16,7 +20,7 @@ pub enum DockKind { Term, Log, Edit }
 pub enum Save { Replace, Apply, Helm(Vec<str>) }
 
 pub struct Pod { name: str, containers: Vec<str> }
-pub struct LogLine { stamp: str, who: str, text: str }
+pub struct LogLine { stamp: str, who: str, text: str, seq: u64 }
 /// One container's log. `who` is how its lines are signed.
 pub struct Feed { id: u64, who: str }
 
@@ -52,12 +56,18 @@ pub struct Dock {
     only: str = ""
     feeds: Vec<Feed> = []
     lines: Vec<LogLine> = []
+    /// Next number for a line, so a selection can follow it when lines sort or leave.
+    seq: u64 = 0
     text: Text = Text { follow: true }
     /// Per line of `text`, how many of its bytes say where it came from.
     heads: Vec<u64> = []
     find: str = ""
     stamps: bool = false
     previous: bool = false
+    /// What the mouse selected in the text, and whether the button is still down.
+    sel_from: Option<Spot> = .None
+    sel_caret: Spot = Spot { line: 0, at: 0 }
+    sel_held: bool = false
 
     ed: Editor = Editor {}
     save: Save = .Replace
@@ -85,6 +95,19 @@ pub enum DockMsg {
     Edit(Edit)
     Cut
     CopyText
+    CopySel
+    Select { spot: Spot, extend: bool, clicks: u32 }
+    SelectTo(Spot)
+    SelectRelease
+    SelectCancel
+    SelectAll
+    Bottom
+    TabScroll(i64)
+    TabWheel(f32)
+    TabDragStart(u64, f32)
+    TabDragMove(u64, f32)
+    TabDragEnd(u64)
+    TabDragCancel
     Save
     NewTerm
     Split
@@ -122,6 +145,96 @@ fn App.tab_w(s: App, i: u64) -> f32 {
     out
 }
 
+/// How the tab strip of the dock bar lays out: each tab's width, the visible window,
+/// and which tab comes first when there are more tabs than fit.
+@derive(Copy)
+pub struct TabBar { each: f32, view_w: f32, first: u64, shown: u64, overflow: bool }
+
+fn tab_tools(n: u64) -> f32 { if n > 1 { 4.0 } else { 3.0 } }
+fn tab_gaps(n: u64) -> f32 { if n > 1 { 5.0 } else { 4.0 } }
+
+pub fn App.tab_bar(s: App) -> TabBar {
+    let n = s.docks.len()
+    if n == 0 { return TabBar { each: TAB_MAX, view_w: 0.0, first: 0, shown: 0, overflow: false } }
+    let w = s.dock_w()
+    // Room for the tools after the tabs and the gaps between the bar's children.
+    let avail = std.num.max(w - 16.0 - tab_tools(n) * 28.0 - tab_gaps(n) * TAB_GAP, 40.0)
+    let each = clamp((avail - TAB_GAP * (n - 1).to_f32()) / n.to_f32(), TAB_MIN, TAB_MAX)
+    let total = each * n.to_f32() + TAB_GAP * (n - 1).to_f32()
+    if total <= avail + 0.01 { return TabBar { each, view_w: total, first: 0, shown: n, overflow: false } }
+    // The two arrow buttons take the place of two tools and their gaps.
+    let view_w = std.num.max(avail - 2.0 * (28.0 + TAB_GAP), 40.0)
+    let shown = std.num.min(std.num.max(((view_w + TAB_GAP) / (each + TAB_GAP)).to_u64(), 1), n)
+    let most = n - shown
+    let first = std.num.min(s.tab_first, most)
+    TabBar { each, view_w, first, shown, overflow: true }
+}
+
+/// Keeps the active tab in the visible part of the tab strip.
+fn App.tab_reveal(mut s: App) {
+    let n = s.docks.len()
+    if n == 0 { s.tab_first = 0; return }
+    let bar = s.tab_bar()
+    if !bar.overflow { s.tab_first = 0; return }
+    if s.dock < bar.first { s.tab_first = s.dock }
+    else if s.dock >= bar.first + bar.shown { s.tab_first = s.dock + 1 - bar.shown }
+    s.tab_first = std.num.min(s.tab_first, n - bar.shown)
+}
+
+/// Moves the visible part of the tab strip `by` tabs.
+fn App.tab_shift(mut s: App, by: i64) {
+    let bar = s.tab_bar()
+    if !bar.overflow { return }
+    let most = s.docks.len() - bar.shown
+    let next = bar.first.to_i64() + by
+    s.tab_first = std.num.max(0, std.num.min(next, most.to_i64())).to_u64()
+}
+
+/// The tab under pointer `x`, in window points.
+fn App.tab_at_x(s: App, x: f32) -> Option<u64> {
+    if s.docks.len() == 0 { return .None }
+    let bar = s.tab_bar()
+    let arrows = if bar.overflow { 28.0 + TAB_GAP } else { 0.0 }
+    let local = std.num.max(x - (s.left_w() + 8.0 + arrows), 0.0)
+    let slot = (local / (bar.each + TAB_GAP)).to_u64()
+    let last = std.num.min(bar.first + bar.shown, s.docks.len())
+    .Some(std.num.min(bar.first + slot, last - 1))
+}
+
+/// Keeps the two split panes in the same left-to-right order as their tabs in the bar.
+fn App.sync_split(mut s: App) {
+    if s.split.len() != 2 { return }
+    if s.docks.find_index({ d => d.id == s.split[0] }) is .Some(a) {
+        if s.docks.find_index({ d => d.id == s.split[1] }) is .Some(b) {
+            if a > b { let first = s.split[0]; s.split[0] = s.split[1]; s.split[1] = first }
+        }
+    }
+}
+
+/// Moves tab `from` to place `to`, keeping the active tab and the split in step.
+fn App.move_dock(mut s: App, from: u64, to: u64) {
+    if from >= s.docks.len() || to >= s.docks.len() || from == to { return }
+    let active = if s.dock < s.docks.len() { s.docks[s.dock].id } else { 0 }
+    let dragged = s.docks.remove(from) catch { NotFound {} => return }
+    let _ = s.docks.insert(to, move dragged) catch { NotFound {} => return }
+    if active != 0 { if s.docks.find_index({ d => d.id == active }) is .Some(i) { s.dock = i } }
+    s.sync_split()
+}
+
+/// Puts the tabs back in the order they had before a cancelled drag.
+fn App.restore_tabs(mut s: App) {
+    let active = if s.dock < s.docks.len() { s.docks[s.dock].id } else { 0 }
+    for pos in 0..s.tab_before.len() {
+        let want = s.tab_before[pos]
+        let .Some(cur) = s.docks.find_index({ d => d.id == want }) else { continue }
+        if cur == pos { continue }
+        let held = s.docks.remove(cur) catch { NotFound {} => continue }
+        let _ = s.docks.insert(pos, move held) catch { NotFound {} => continue }
+    }
+    if active != 0 { if s.docks.find_index({ d => d.id == active }) is .Some(i) { s.dock = i } }
+    s.sync_split()
+}
+
 /// Brings tab `n` to the front: into the active half when the dock is split.
 fn App.front(mut s: App, n: u64) {
     let id = s.docks[n].id
@@ -149,6 +262,7 @@ fn App.dock_fit(mut s: App) {
             s.docks[i].text.settle(h)
         }
     }
+    s.tab_reveal()
     s.clamp_y()
 }
 
@@ -175,7 +289,8 @@ fn App.dock_close(mut s: App, i: u64) {
     let _ = s.docks.remove(i) catch { NotFound {} => return }
     if s.dock > i || s.dock >= s.docks.len() { s.dock = if s.dock > 0 { s.dock - 1 } else { 0 } }
     if stays != 0 { s.split.clear(); if s.docks.find_index({ d => d.id == stays }) is .Some(n) { s.dock = n } }
-    if s.docks.len() == 0 { s.dock_full = false }
+    if s.docks.len() == 0 { s.dock_full = false; s.tab_drag = .None; s.tab_first = 0 }
+    if s.tab_drag is .Some(d) && d == id { s.tab_drag = .None; s.tab_moved = false; s.tab_before.clear() }
     s.focus = .Clear
     s.dock_fit()
 }
@@ -321,7 +436,66 @@ priv fn Dock.show(mut d: Dock, n: u64) {
 /// Rebuilds what shows from the lines kept.
 fn Dock.relay(mut d: Dock) {
     d.text.lines.clear(); d.text.rows.clear(); d.heads.clear()
+    d.sel_from = .None; d.sel_caret = Spot { line: 0, at: 0 }; d.sel_held = false
     for n in 0..d.lines.len() { d.show(n) }
+}
+
+// Selection ------------------------------------------------------------------------
+
+fn spot_before(a: Spot, b: Spot) -> bool { a.line < b.line || (a.line == b.line && a.at < b.at) }
+
+/// The selection in reading order, or nothing when it is empty.
+pub fn Dock.sel_span(d: Dock) -> Option<(Spot, Spot)> {
+    let .Some(f) = d.sel_from else { return .None }
+    if f == d.sel_caret { return .None }
+    .Some(if spot_before(f, d.sel_caret) { (f, d.sel_caret) } else { (d.sel_caret, f) })
+}
+
+/// The text the selection covers.
+pub fn Dock.selected(d: Dock) -> str {
+    let out = ""
+    let .Some((a, b)) = d.sel_span() else { return out }
+    if a.line >= d.text.lines.len() || d.text.lines.len() == 0 { return out }
+    let al = d.text.lines[a.line]
+    let aa = std.num.min(a.at, al.len())
+    if a.line == b.line {
+        let bb = std.num.min(b.at, al.len())
+        if bb <= aa { return out }
+        out.push(al[aa..bb])
+        return out
+    }
+    out.push(al[aa..al.len()])
+    let end_line = std.num.min(b.line, d.text.lines.len() - 1)
+    for i in a.line + 1..end_line { out.push("\n"); out.push(d.text.lines[i]) }
+    if end_line > a.line {
+        let bl = d.text.lines[end_line]
+        let bb = std.num.min(b.at, bl.len())
+        out.push("\n"); out.push(bl[0..bb])
+    }
+    out
+}
+
+fn word_byte(c: u8) -> bool { (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c >= 128 }
+
+/// The word around `spot` in `l`, for a double click.
+fn word_span(l: str, spot: Spot) -> (Spot, Spot) {
+    let b: [u8] = l
+    let col = column(l, std.num.min(spot.at, l.len()))
+    let last = column(l, l.len())
+    let first = col
+    let end = col
+    while first > 0 {
+        let at = byte_at(l, first - 1)
+        if b[at] >= 128 && b[at] < 192 { break }
+        if !word_byte(b[at]) { break }
+        first -= 1
+    }
+    while end < last {
+        let at = byte_at(l, end)
+        if !word_byte(b[at]) { break }
+        end += 1
+    }
+    (Spot { line: spot.line, at: byte_at(l, first) }, Spot { line: spot.line, at: byte_at(l, end) })
 }
 
 /// Splits `2027-01-01T03:12:55.737224Z text`.
@@ -331,15 +505,46 @@ pub fn split_stamp(l: str) -> (str, str) {
     (l[0..at].clone(), if at + 1 <= l.len() { l[at + 1..l.len()].clone() } else { "" })
 }
 
+fn Dock.text_seq(d: Dock, line: u64) -> Option<u64> {
+    let seen: u64 = 0
+    for n in 0..d.lines.len() {
+        if !d.passes(d.lines[n]) { continue }
+        if seen == line { return .Some(d.lines[n].seq) }
+        seen += 1
+    }
+    .None
+}
+
+fn Dock.seq_text(d: Dock, seq: u64) -> Option<u64> {
+    let seen: u64 = 0
+    for n in 0..d.lines.len() {
+        if !d.passes(d.lines[n]) { continue }
+        if d.lines[n].seq == seq { return .Some(seen) }
+        seen += 1
+    }
+    .None
+}
+
 fn App.dock_lines(mut s: App, id: u64, lines: Vec<str>) -> bool {
     let h = s.log_h()
     for i in 0..s.docks.len() {
         let .Some(f) = s.docks[i].feeds.find_index({ f => f.id == id }) else { continue }
         let who = s.docks[i].feeds[f].who.clone()
         let had = s.docks[i].lines.len()
+        let old_held = s.docks[i].sel_held
+        let old_from = s.docks[i].sel_from
+        let old_caret = s.docks[i].sel_caret
+        let from_anchor: Option<(u64, u64)> = .None
+        let caret_anchor: Option<(u64, u64)> = .None
+        if old_from is .Some(spot) {
+            if s.docks[i].text_seq(spot.line) is .Some(seq) { from_anchor = .Some((seq, spot.at)) }
+            if s.docks[i].text_seq(old_caret.line) is .Some(seq) { caret_anchor = .Some((seq, old_caret.at)) }
+        }
         for l in lines {
             let (stamp, text) = split_stamp(l)
-            s.docks[i].lines.push(LogLine { stamp, who: who.clone(), text })
+            let seq = s.docks[i].seq
+            s.docks[i].seq += 1
+            s.docks[i].lines.push(LogLine { stamp, who: who.clone(), text, seq })
         }
         // Several logs arrive in turns, so put them in order of time.
         let late = s.docks[i].feeds.len() > 1 && had > 0 && s.docks[i].lines[had].stamp < s.docks[i].lines[had - 1].stamp
@@ -349,6 +554,13 @@ fn App.dock_lines(mut s: App, id: u64, lines: Vec<str>) -> bool {
         if late || over {
             let before = s.docks[i].text.rows.len()
             s.docks[i].relay()
+            if from_anchor is .Some(a) && caret_anchor is .Some(c) {
+                if s.docks[i].seq_text(a.0) is .Some(fl) && s.docks[i].seq_text(c.0) is .Some(cl) {
+                    s.docks[i].sel_from = .Some(Spot { line: fl, at: a.1 })
+                    s.docks[i].sel_caret = Spot { line: cl, at: c.1 }
+                    s.docks[i].sel_held = old_held
+                }
+            }
             let after = s.docks[i].text.rows.len()
             // Rows left the top: keep the ones being read in place.
             if over && after < before { s.docks[i].text.y = std.num.max(s.docks[i].text.y - (before - after).to_f32() * LINE_H, 0.0) }
@@ -456,6 +668,7 @@ fn App.dock_do(mut s: App, move m: DockMsg) {
             s.docks[i].diffing = !s.docks[i].diffing
             s.docks[i].text = Text { lines: diff(s.docks[i].ed.was, s.docks[i].ed.text()), across: s.log_across(s.tab_w(i)) }
             s.docks[i].text.rewrap()
+            s.docks[i].sel_from = .None; s.docks[i].sel_caret = Spot { line: 0, at: 0 }; s.docks[i].sel_held = false
             if !s.docks[i].diffing { s.focus = .Dock }
         }
         .Close(n) => s.dock_close(n)
@@ -480,6 +693,104 @@ fn App.dock_do(mut s: App, move m: DockMsg) {
         .Previous => { s.docks[i].previous = !s.docks[i].previous; s.feed(i) }
         .Only(c) => { s.docks[i].only = move c; s.feed(i) }
         .SaveLog => { s.save_name = "${s.docks[i].title}.log"; s.save_text = std.text.join(s.docks[i].text.lines, "\n") }
+        .Bottom => { let most = s.docks[i].text.most(h); s.docks[i].text.y = most; s.docks[i].text.follow = true }
+        .Select { spot, extend, clicks } => {
+            let n = s.docks[i].text.lines.len()
+            if n > 0 {
+                let line = std.num.min(spot.line, n - 1)
+                let line_len = s.docks[i].text.lines[line].len()
+                let at = std.num.min(spot.at, line_len)
+                let one = Spot { line, at }
+                if clicks >= 3 {
+                    s.docks[i].sel_from = .Some(Spot { line, at: 0 })
+                    s.docks[i].sel_caret = Spot { line, at: line_len }
+                } else if clicks == 2 {
+                    let (a, b) = word_span(s.docks[i].text.lines[line], one)
+                    s.docks[i].sel_from = .Some(a); s.docks[i].sel_caret = b
+                } else if extend && s.docks[i].sel_from is .Some(_) {
+                    s.docks[i].sel_caret = one
+                } else {
+                    s.docks[i].sel_from = .Some(one); s.docks[i].sel_caret = one
+                }
+                s.docks[i].sel_held = true
+            }
+        }
+        .SelectTo(spot) => if s.docks[i].sel_held {
+            let n = s.docks[i].text.lines.len()
+            if n > 0 {
+                let line = std.num.min(spot.line, n - 1)
+                let at = std.num.min(spot.at, s.docks[i].text.lines[line].len())
+                s.docks[i].sel_caret = Spot { line, at }
+            }
+        }
+        .SelectRelease => if s.docks[i].sel_held {
+            s.docks[i].sel_held = false
+            let text = s.docks[i].selected()
+            if !text.is_empty() { s.clip = text; s.say("Copied", false) }
+        }
+        .SelectCancel => s.docks[i].sel_held = false
+        .SelectAll => {
+            let n = s.docks[i].text.lines.len()
+            if n > 0 {
+                s.docks[i].sel_from = .Some(Spot { line: 0, at: 0 })
+                s.docks[i].sel_caret = Spot { line: n - 1, at: s.docks[i].text.lines[n - 1].len() }
+                s.docks[i].sel_held = false
+            }
+        }
+        .CopySel => {
+            let chosen = s.docks[i].selected()
+            let text = if chosen.is_empty() { std.text.join(s.docks[i].text.lines, "\n") } else { chosen }
+            if !text.is_empty() { s.clip = text; s.say("Copied", false) }
+        }
+        .TabScroll(d) => {
+            let bar = s.tab_bar()
+            if bar.overflow {
+                let step = std.num.max(bar.shown - 1, 1).to_i64()
+                s.tab_shift(d * step)
+                s.tab_wheel = 0.0
+            }
+        }
+        .TabWheel(d) => {
+            let bar = s.tab_bar()
+            if bar.overflow {
+                s.tab_wheel += d
+                let unit: f32 = 48.0
+                let steps = (s.tab_wheel / unit).to_i64()
+                if steps != 0 {
+                    s.tab_wheel -= steps.to_f32() * unit
+                    s.tab_shift(steps)
+                }
+            }
+        }
+        .TabDragStart(n, x) => if n < s.docks.len() {
+            s.tab_drag = .Some(s.docks[n].id)
+            s.tab_start_x = x
+            s.tab_moved = false
+            s.tab_before.clear()
+            for d in s.docks { s.tab_before.push(d.id) }
+        }
+        .TabDragMove(id, x) => if s.tab_drag is .Some(d) && d == id {
+            if !s.tab_moved && std.f32.abs(x - s.tab_start_x) >= 5.0 { s.tab_moved = true }
+            if s.tab_moved {
+                if s.docks.find_index({ d => d.id == id }) is .Some(from) {
+                    if s.tab_at_x(x) is .Some(to) {
+                        if from != to { s.move_dock(from, to) }
+                    }
+                }
+            }
+        }
+        .TabDragEnd(id) => if s.tab_drag is .Some(d) && d == id {
+            let moved = s.tab_moved
+            s.tab_drag = .None; s.tab_moved = false; s.tab_start_x = 0.0; s.tab_before.clear()
+            if !moved {
+                if s.docks.find_index({ d => d.id == id }) is .Some(n) { s.front(n) }
+            } else { s.tab_reveal() }
+        }
+        .TabDragCancel => {
+            if s.tab_moved { s.restore_tabs() }
+            s.tab_drag = .None; s.tab_moved = false; s.tab_start_x = 0.0; s.tab_before.clear()
+            s.tab_reveal()
+        }
         .Edit(e) => { s.docks[i].diffing = false; if s.docks[i].busy == 0 { s.docks[i].ed.apply(move e); s.docks[i].ed.follow(h) } }
         .Cut => { s.clip = s.docks[i].ed.selected(); if !s.clip.is_empty() { s.docks[i].ed.apply(.Del) } }
         .CopyText => s.clip = if s.docks[i].kind is .Edit { s.docks[i].ed.selected() } else { std.text.join(s.docks[i].text.lines, "\n") }
