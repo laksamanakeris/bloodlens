@@ -151,7 +151,11 @@ If the connection fails, the app stays on this page and shows the cause.
 | Action bar | The red bar over a list holds the actions for the chosen row, or for the rows you ticked. **⋯** shows all of them |
 | Details | Charts, containers, probes, conditions, events, certificates, and clickable links to every related object. Links stand out and open on click |
 | Logs | All pods of a workload in one view, by time. Pick a container, find, show times, see the run before a crash, go to bottom, select text to copy it, save to a file |
+| One log of several pods | Tick the pods, then click **Logs**. Each pod has its own shade. Click a pod above the log to hide its lines |
+| Errors and warnings | A log counts both. Click a count to see only those lines |
+| Compare | Tick up to six objects, then click **Compare**. A dot marks each line that differs |
 | Terminals | Tabs for your own shell on this cluster, a pod, a debug container or a node. Drag a tab left or right to reorder, where swapping the split tabs swaps the panes too, and scroll the tab strip when many tabs are open |
+| Panes | Up to four tabs show at the same time. Logs beside each other scroll to the same time. One button turns that off |
 | Changes | Create from a template, edit YAML with colors and undo, see what you changed and revert it, delete, scale, restart, roll back |
 | Jobs and nodes | Run a CronJob now, suspend, resume, cordon, drain |
 | Port forwards | Open a port of a pod or service on this Mac. It reconnects by itself after a rollout |
@@ -162,6 +166,7 @@ If the connection fails, the app stays on this page and shows the cause.
 | Windows | Two tabs side by side, and more windows. Each window has its own lock on changes |
 | Favorites | Right-click a kind in the sidebar for its menu: open it, add it to or remove it from favorites, or copy its name. Favorite kinds stay at the top |
 | Details panel | It stays at the right of the list. In a window narrower than 1180 points, it opens over the page. There it closes when you open a log, a terminal or an editor |
+| Details in a tab | The pin keeps the details or the YAML in a tab, while you go on to other objects. The tab hides the values of a Secret |
 | Sizes | Drag the edge of the sidebar, the details panel, the tabs below or a column. Drag a column header to move it. Double-click an edge for its usual size. The app remembers them |
 | Appearance | Light and dark themes. Switch from the sun or moon button at the bottom of the left strip, or with ⌘K. The app remembers the choice |
 | About | The version of the app and of Blood, for a problem report. On a Mac, click **Bloodlens**, then **About Bloodlens** in the menu bar. On Windows, click ⓘ at the bottom of the left strip. In a cluster, ⌘K finds it too |
@@ -187,6 +192,8 @@ If the connection fails, the app stays on this page and shows the cause.
 | Space, Shift with ↑ ↓, ⌘A | Mark rows, to act on several at once |
 | ⌘T, ⌘J, ⌘W | New terminal, fold the tabs below, close a tab (or the window when no tab is open) |
 | ⌘D | Show two tabs side by side |
+| ⇧⌘D | Add a pane, up to four |
+| ⌘P | Keep the details or the YAML in a tab. With ticked rows, compare them |
 | ⇧⌘N | New window |
 | ⌘S | Save what the editor holds |
 | ↑ ↓ or j k, Enter, Esc | Move, open, close |
