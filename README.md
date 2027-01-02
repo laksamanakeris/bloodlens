@@ -132,6 +132,7 @@ If the connection fails, the app stays on this page and shows the cause.
 - **Add kubeconfig** adds more files. Two files can use the same context name.
 - **Find in cloud** finds clusters in AWS, Azure and Google Cloud. It uses your `aws`, `az` and `gcloud` sign-ins.
   For AWS, it looks only in the region of each profile.
+  If it cannot read an account, a message shows the command to run. Click the command to copy it.
 - The strip on the left holds pinned clusters. The app pins a cluster when it connects for the first time.
 - **All clusters** at the top left goes back to this page. The connection stays open until you disconnect.
 
