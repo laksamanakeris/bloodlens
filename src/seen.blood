@@ -41,6 +41,11 @@ pub fn App.open_info(mut s: App, at: Vec<u64>) {
     let k = s.current_kind()
     if at.len() == 0 || k.is_own() { return }
     if at.len() > SEEN_MAX { s.say("Comparing the first $SEEN_MAX of ${at.len()}", false) }
+    // The same object again brings its tab back.
+    if at.len() == 1 {
+        let old = s.docks.find_index({ d => d.seen.len() == 1 && d.seen[0].row.uid == s.rows[at[0]].uid && !d.seen[0].gone })
+        if old is .Some(n) { s.front(n); return }
+    }
     let seen: Vec<Seen> = []
     let names: Vec<str> = []
     for n in 0..std.num.min(at.len(), SEEN_MAX) {
@@ -62,8 +67,10 @@ pub fn App.open_yaml(mut s: App, i: u64) {
     let k = s.current_kind()
     if k.is_own() { return }
     let (ns, name) = (s.rows[i].ns.clone(), s.rows[i].name.clone())
+    let path = k.path(ns, name)
+    if s.docks.find_index({ d => d.kind is .Yaml && d.path == path }) is .Some(n) { s.front(n); s.read_yaml(n); return }
     let id = s.id()
-    s.dock_add(Dock { id, kind: .Yaml, title: name.clone(), path: k.path(ns, name), secret: k.group.is_empty() && k.resource == "secrets", text: Text { across: s.log_across(s.tab_w(s.dock)) } })
+    s.dock_add(Dock { id, kind: .Yaml, title: name.clone(), path, secret: k.group.is_empty() && k.resource == "secrets", text: Text { across: s.log_across(s.tab_w(s.dock)) } })
     s.read_yaml(s.docks.len() - 1)
 }
 
@@ -188,7 +195,7 @@ pub fn App.compare(s: App, d: Dock) -> Vec<Line> {
     for n in 0..d.seen.len() {
         let all: Vec<(str, str, Tone)> = []
         for f in s.seen_facts(d.seen[n]) { all.push((f.0.clone(), f.1.clone(), fact_tone(f.0, f.1))) }
-        for p in d.seen[n].details.parts { for f in p.facts { all.push(("${p.title}: ${f.key}", f.value.clone(), f.tone)) } }
+        for p in d.seen[n].details.parts { for f in p.facts { all.push((if p.title == "Points to" { f.key.clone() } else { "${p.title}: ${f.key}" }, f.value.clone(), f.tone)) } }
         for f in all {
             let i = at.lookup_str(f.0) ?? out.len()
             if i == out.len() {

@@ -9,11 +9,11 @@ pub fn DockKind.icon(k: DockKind) -> str { match k { .Term => "terminal", .Log =
 
 /// The name of a pane, which its tab also has. One pane alone needs none.
 fn pane_name(s: App, mut v: ui.View<Msg>, n: u64, room: f32) {
-    if s.split.len() < 2 || room < 30.0 { return }
+    if s.split.len() < 2 || room < 50.0 { return }
     let d: view Dock = s.docks[n]
     let f = font(12.5, ui.FACE_SEMIBOLD)
     icon(mut v, "pi", d.kind.icon(), 11.0, if n == s.dock { accent(s) } else { muted(s) })
-    v.text("pn", cut(mut v, d.title, room - 18.0, f), text_style(mut v, ink(s), 12.5, ui.FACE_SEMIBOLD))
+    v.text("pn", cut(mut v, short_pod(d.title), room - 30.0, f), text_style(mut v, ink(s), 12.5, ui.FACE_SEMIBOLD))
 }
 
 fn pane_x(s: App, mut v: ui.View<Msg>, n: u64) { if s.split.len() > 1 { tool(s, mut v, "px", "xmark", "Close this pane", muted(s), .Dock(.Unpane(s.docks[n].id))) } }
@@ -135,7 +135,7 @@ fn comparison(s: App, mut v: ui.View<Msg>, d: Dock, w: f32) {
                 v.row("k", ui.Box { w: .Fixed(key), gap: 6.0, align: .Center }) { mut v =>
                     let dot = v.style(ui.Style { bg: .Some(if line.differs { accent(s) } else { ui.Color.clear() }), radius: 3.0 })
                     v.rect("d", ui.Box { style: dot, w: .Fixed(6.0), h: .Fixed(6.0) })
-                    v.text("t", cut(mut v, line.name, key - 24.0, font(12.0, ui.FACE_MEDIUM)), text_style(mut v, if line.differs { ink(s) } else { muted(s) }, 12.0, if line.differs { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }))
+                    v.text_box("t", line.name, .Fixed(key - 24.0), .Hug, text_style(mut v, if line.differs { ink(s) } else { muted(s) }, 12.0, if line.differs { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }))
                 }
                 for i in 0..n {
                     let (text, tone) = line.cells[i].clone()

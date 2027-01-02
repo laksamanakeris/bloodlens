@@ -1612,7 +1612,9 @@ fn drawer(s: App, mut v: ui.View<Msg>, w: f32) {
     v.col("d", ui.Box { w: .Fixed(w), h: .Fill }) { mut v =>
         if s.wide() {
             lock_keys(s, mut v, w)
-            v.row("who", ui.Box { h: .Fixed(NAME_H), align: .Center, pad: ui.Insets { left: 16.0, right: 10.0 } }) { mut v =>
+            // The line comes first, so a hint of the head lies over it.
+            v.col("h1", ui.Box { h: .Fixed(0.0) }) { mut v => v.spacer("s", .Fill, .Fixed(NAME_H)); hair(s, mut v, "l") }
+            v.row("who", ui.Box { h: .Fixed(NAME_H + 1.0), align: .Center, pad: ui.Insets { left: 16.0, right: 10.0 } }) { mut v =>
                 let room = w - 32.0 - if s.drawer_over() { 30.0 } else { 0.0 } - if k.is_own() { 0.0 } else { 30.0 }
                 v.col("n", ui.Box { w: .Fixed(room), gap: 2.0 }) { mut v =>
                     v.row("k", ui.Box { gap: 4.0, align: .Center }) { mut v =>
@@ -1625,7 +1627,6 @@ fn drawer(s: App, mut v: ui.View<Msg>, w: f32) {
                 if !k.is_own() { tool(s, mut v, "keep", "pin", "Keep in a tab  ⌘P", soft(s), .Keep) }
                 if s.drawer_over() { tool(s, mut v, "x", "xmark", "Close  Esc", soft(s), .Shut) }
             }
-            hair(s, mut v, "h1")
         } else { narrow_head(s, mut v, i, k, w) }
         v.row("tabs", ui.Box { h: .Fixed(43.0), gap: 4.0, align: .Center, pad: ui.Insets.xy(12.0, 0.0) }) { mut v =>
             tab(s, mut v, "o", "info.circle", "Overview", .Overview)

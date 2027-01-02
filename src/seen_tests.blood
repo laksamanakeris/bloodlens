@@ -105,7 +105,7 @@ test "logs beside each other scroll to the same moment" {
 test "details stay in their tab, and follow the object until it is gone" {
     let s = with_pods()
     s.update(.Row(0))
-    s.update(.Keep)
+    s.update(.Keep); s.update(.Keep)
     assert s.docks.len() == 1 && s.docks[0].kind is .Info && s.docks[0].seen.len() == 1
     let (watch, get) = (s.docks[0].seen[0].id, s.docks[0].seen[0].get)
     assert s.seen_doc(get, pod_json("web-5d8f7c9b6-x2k40", "web:1"))
