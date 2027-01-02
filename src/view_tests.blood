@@ -280,6 +280,7 @@ test "text can be read on every surface in both themes" {
         for bg in [fill(s), fill_hover(s), rail_on(s), footer_ok(s), footer_warn(s), tip_bg(s)] { assert contrast(on_color(), bg) >= 4.5 }
         assert contrast(rail_ink(s), rail_bg(s)) >= 4.5 && contrast(error_ink(s), error_bg(s)) >= 4.5
         for t in TONES { assert contrast(tone_mark(s, t), panel(s)) >= 3.0 }
+        for bg in [canvas(s), panel(s), chosen(s)] { assert contrast(edge(), bg) >= 3.0 }
     }
 }
 

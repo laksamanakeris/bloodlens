@@ -12,6 +12,8 @@ fn canvas(s: App) -> ui.Color { pick(s, 0x111112, 0xeceae4) }
 fn panel(s: App) -> ui.Color { pick(s, 0x18181a, 0xfbfaf7) }
 fn raised(s: App) -> ui.Color { pick(s, 0x232326, 0xefede7) }
 fn line(s: App) -> ui.Color { pick(s, 0x303034, 0xdcd9d0) }
+/// Around an empty box that can be ticked.
+fn edge() -> ui.Color { rgb(0x85827b) }
 fn ink(s: App) -> ui.Color { pick(s, 0xf3f1ec, 0x141415) }
 fn soft(s: App) -> ui.Color { pick(s, 0xb9b7b3, 0x45443f) }
 fn muted(s: App) -> ui.Color { pick(s, 0xa19f9b, 0x5f5d58) }
@@ -965,7 +967,7 @@ fn table(s: App, mut v: ui.View<Msg>, w: f32) {
 
 /// A tick box. `some` shows a dash, for a list with only part of it ticked.
 fn check(s: App, mut v: ui.View<Msg>, on: bool, some: bool, label: str, msg: Msg) {
-    let box = v.style(ui.Style { bg: .Some(if on || some { fill(s) } else { ui.Color.clear() }), border: .Some(if on || some { fill(s) } else { tint(s, 0.28) }), border_w: 1.0, radius: 3.5, hover_bg: .Some(if on || some { fill_hover(s) } else { tint(s, 0.12) }) })
+    let box = v.style(ui.Style { bg: .Some(if on || some { fill(s) } else { ui.Color.clear() }), border: .Some(if on || some { fill(s) } else { edge() }), border_w: 1.0, radius: 3.5, hover_bg: .Some(if on || some { fill_hover(s) } else { tint(s, 0.12) }) })
     v.col("check", ui.Box { w: .Fixed(CHECK_W), h: .Fixed(22.0), justify: .Center }) { mut v =>
         v.col("b", ui.Box { style: box, w: .Fixed(14.0), h: .Fixed(14.0), align: .Center, justify: .Center }) { mut v => if on { icon(mut v, "i", "checkmark", 8.0, on_color()) } else if some { icon(mut v, "i", "minus", 8.0, on_color()) } }
     }
@@ -1073,7 +1075,7 @@ fn gauge(s: App, mut v: ui.View<Msg>, i: u64, w: f32) {
             v.canvas_static("c", ui.Size { w: 92.0, h: 92.0 }) { mut c =>
                 let mid = ui.canvas.Pt.new(46.0, 46.0)
                 let turn: f32 = 6.2831853
-                c.arc(mid, 40.0, 0.0, turn, ui.canvas.StrokeStyle { width: 7.0, ink: tint(s, 0.10) })
+                c.arc(mid, 40.0, 0.0, turn, ui.canvas.StrokeStyle { width: 7.0, ink: line(s) })
                 let from: f32 = -1.5707963
                 for t in TONES {
                     let n = g.counts[t.index()]
