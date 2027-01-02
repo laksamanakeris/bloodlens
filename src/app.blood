@@ -46,6 +46,8 @@ pub enum Msg {
     Sized(f32, f32)
     /// The pointer is over an edge that can be dragged, or over none when empty.
     Over(str)
+    /// Shows the name of a pinned cluster beside its badge, whose middle is at `y`. An empty name hides it.
+    PinName(str, f32)
     /// Starts dragging an edge, or ends it when empty.
     Grab(str)
     /// Sets sizes, each under its key in `App.sizes`.
@@ -275,6 +277,9 @@ pub struct App {
     /// The edge under the pointer, and the one being dragged.
     edge: str = ""
     grab: str = ""
+    /// The pinned cluster whose name shows beside its badge, and the middle of that badge.
+    pin_name: str = ""
+    pin_y: f32 = 0.0
     /// The list of clusters covers an open connection.
     home: bool = false
     find_cluster: str = ""
@@ -1376,6 +1381,7 @@ pub fn App.update(mut s: App, move msg: Msg) {
         }
 
         .Over(e) => s.edge = move e
+        .PinName(name, y) => { s.pin_name = move name; s.pin_y = y }
         .Grab(e) => { if e.is_empty() && !s.grab.is_empty() { s.save = true }; s.grab = move e }
         .Resize(all) => { for z in all { let _ = s.sizes.insert(z.0.clone(), z.1) }; s.update(.Sized(s.w, s.h)) }
         .Unsize(key) => {

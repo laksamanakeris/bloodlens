@@ -53,7 +53,7 @@ fn dock_tab(s: App, mut v: ui.View<Msg>, i: u64, w: f32) {
     let on = front || (!s.dock_folded && s.split.find_index({ x => x == s.docks[i].id }) is .Some(_))
     let id = s.docks[i].id
     let dragging = s.tab_drag == .Some(id) && s.tab_moved
-    let st = v.style(ui.Style { bg: .Some(if dragging { tint(s, 0.14) } else if on { panel(s) } else { ui.Color.clear() }), hover_bg: .Some(if on { panel(s) } else { tint(s, 0.06) }), radius: 5.0, pad: ui.Insets { left: 8.0, right: 2.0 } })
+    let st = v.style(ui.Style { bg: .Some(if dragging { tint(s, 0.20) } else if on { canvas(s) } else { ui.Color.clear() }), hover_bg: .Some(if on { canvas(s) } else { tint(s, 0.08) }), border: .Some(if on { line(s) } else { ui.Color.clear() }), border_w: 1.0, radius: 5.0, pad: ui.Insets { left: 8.0, right: 2.0 } })
     v.row_at("tab", id, ui.Box { style: st, w: .Fixed(w), h: .Fixed(26.0), gap: 5.0, align: .Center }) { mut v =>
         icon(mut v, "i", match s.docks[i].kind { .Term => "terminal", .Log => "text.alignleft", .Edit => "pencil" }, 10.5, if front { accent(s) } else { muted(s) })
         let title = cut(mut v, s.docks[i].title, w - 58.0, font(12.0, ui.FACE_REGULAR))
@@ -93,7 +93,7 @@ fn terminal(s: App, mut v: ui.View<Msg>, i: u64) {
 
 /// A button that stays pressed.
 fn toggle(s: App, mut v: ui.View<Msg>, key: str, name: str, label: str, on: bool, msg: Msg) {
-    tool(s, mut v, key, name, label, if on { accent(s) } else { soft(s) }, msg)
+    tool(s, mut v, key, name, label, soft(s), msg, .Below, on)
     v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, "")
 }
 
@@ -139,17 +139,24 @@ fn lines_list(s: App, mut v: ui.View<Msg>, tab: u64) {
     v.list("text", ui.Box { style: clip, h: .Fill }, at) { mut v =>
         let plain = text_style(mut v, soft(s), TEXT_PT, ui.FACE_MONO)
         let head = text_style(mut v, tone_color(s, .Done), TEXT_PT, ui.FACE_MONO)
-        let bad = text_style(mut v, tone_color(s, .Bad), TEXT_PT, ui.FACE_MONO)
-        let good = text_style(mut v, tone_color(s, .Ok), TEXT_PT, ui.FACE_MONO)
+        let bad = text_style(mut v, on_color(), TEXT_PT, ui.FACE_MONO)
+        let good = text_style(mut v, ink(s), TEXT_PT, ui.FACE_MONO)
         let warn = text_style(mut v, tone_color(s, .Busy), TEXT_PT, ui.FACE_MONO)
-        let mark = box_style(mut v, accent(s).with_alpha(0.35))
+        // Turned over, so selected text never looks like a line with an error.
+        let mark = box_style(mut v, ink(s))
+        let marked = text_style(mut v, canvas(s), TEXT_PT, ui.FACE_MONO)
         for i in first..end {
             let p = d.text.rows[i]
             let whole: view str = d.text.lines[p.line]
             let head_to = if p.line < d.heads.len() { d.heads[p.line] } else { 0 }
             let cut_at = if d.diffing { p.from } else { std.num.max(std.num.min(head_to, p.to), p.from) }
-            let look = if d.diffing { if whole.starts_with("+") { good } else if whole.starts_with("-") { bad } else { plain } } else { match log_tone(whole) { .Bad => bad, .Busy => warn, _ => plain } }
-            v.stack_ix(i, ui.Box { h: .Fixed(LINE_H) }) { mut v =>
+            let (look, under): (ui.StyleId, Option<ui.Color>) = if d.diffing { if whole.starts_with("+") { (good, .Some(raised(s))) } else if whole.starts_with("-") { (bad, .Some(fill(s))) } else { (plain, Option<ui.Color>.None) } } else { match log_tone(whole) { .Bad => (bad, .Some(fill(s))), .Busy => (warn, .Some(warn_bg(s))), _ => (plain, Option<ui.Color>.None) } }
+            let back = v.style(ui.Style { bg: under })
+            v.stack_ix(i, ui.Box { style: back, h: .Fixed(LINE_H) }) { mut v =>
+                v.row("l", ui.Box { h: .Fixed(LINE_H), align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
+                    if cut_at > p.from { v.text("h", whole[p.from..cut_at], if under is .Some(_) { look } else { head }) }
+                    v.text("v", whole[cut_at..p.to], look)
+                }
                 if span is .Some((a, b)) {
                     if p.line >= a.line && p.line <= b.line {
                         let lo = std.num.max(p.from, if p.line == a.line { a.at } else { 0 })
@@ -158,13 +165,9 @@ fn lines_list(s: App, mut v: ui.View<Msg>, tab: u64) {
                             let base = column(whole, p.from)
                             let c0 = column(whole, lo) - base
                             let c1 = column(whole, hi) - base
-                            if c1 > c0 { v.row("sel", ui.Box { h: .Fixed(LINE_H) }) { mut v => v.spacer("s", .Fixed(16.0 + c0.to_f32() * cell), .Fill); v.rect("r", ui.Box { style: mark, w: .Fixed((c1 - c0).to_f32() * cell), h: .Fixed(LINE_H) }) } }
+                            if c1 > c0 { v.row("sel", ui.Box { h: .Fixed(LINE_H) }) { mut v => v.spacer("s", .Fixed(16.0 + c0.to_f32() * cell), .Fill); v.row("r", ui.Box { style: mark, w: .Fixed((c1 - c0).to_f32() * cell), h: .Fixed(LINE_H), align: .Center }) { mut v => v.text("t", whole[lo..hi], marked) } } }
                         }
                     }
-                }
-                v.row("l", ui.Box { h: .Fixed(LINE_H), align: .Center, pad: ui.Insets.xy(16.0, 0.0) }) { mut v =>
-                    if cut_at > p.from { v.text("h", whole[p.from..cut_at], head) }
-                    v.text("v", whole[cut_at..p.to], look)
                 }
             }
         }
@@ -257,7 +260,7 @@ fn edit_pane(s: App, mut v: ui.View<Msg>, n: u64, w: f32) {
         let plain = text_style(mut v, ink(s), TEXT_PT, ui.FACE_MONO)
         let key = text_style(mut v, key_color(s), TEXT_PT, ui.FACE_MONO)
         let dim = v.style(ui.Style { color: .Some(muted(s)), font: ui.Font.aligned(TEXT_PT, ui.FACE_MONO, .Right), pad: ui.Insets { right: 12.0 } })
-        let mark = box_style(mut v, accent(s).with_alpha(0.35))
+        let mark = box_style(mut v, accent(s).with_alpha(0.30))
         let bar = box_style(mut v, ink(s))
         for i in first..end {
             let l: view str = e.lines[i]
