@@ -95,7 +95,7 @@ pub fn draw(s: App, mut v: ui.View<Msg>) {
         if s.at_home() { home(s, mut v) } else { main_view(s, mut v) }
         edges(s, mut v)
         if s.menu is .Some(_) { ctx_menu(s, mut v) }
-        if s.pal is .About { about(s, mut v) } else if !(s.pal is .Closed) { palette(s, mut v) }
+        if !(s.pal is .Closed) { palette(s, mut v) }
         if !(s.ask is .None) { ask(s, mut v) }
         if s.toast_until != 0 { toast(s, mut v) }
     }
@@ -366,7 +366,8 @@ fn rail(s: App, mut v: ui.View<Msg>) {
             }
         }
         v.col("look", ui.Box { w: .Fixed(RAIL_W), align: .Center, gap: 4.0, pad: ui.Insets { bottom: 10.0 } }) { mut v =>
-            tool(s, mut v, "about", "info.circle", "About Bloodlens", muted(s), .OpenPal(.About), .Right)
+            // A Mac has this in the app's menu.
+            if std.os.windows() { tool(s, mut v, "about", "info.circle", "About Bloodlens", muted(s), .About, .Right) }
             tool(s, mut v, "theme", if s.light { "moon" } else { "sun.max" }, if s.light { "Dark theme" } else { "Light theme" }, muted(s), .UseTheme(!s.light), .Right)
         }
     }
@@ -1399,23 +1400,6 @@ fn palette(s: App, mut v: ui.View<Msg>) {
                 }
                 v.on_click(.PalRun(i))
                 v.describe_label(s.hits[i].label)
-            }
-        }
-    }
-}
-
-fn about(s: App, mut v: ui.View<Msg>) {
-    scrim(s, mut v, "about", std.num.max(s.h * 0.24, 40.0)) { mut v =>
-        v.col("c", ui.Box { gap: 11.0, pad: ui.Insets.all(20.0) }) { mut v =>
-            v.text("t", version_line(), text_style(mut v, ink(s), 16.0, ui.FACE_SEMIBOLD))
-            v.describe_heading()
-            v.text("b", "A Kubernetes client, written in Blood. MIT License.", text_style(mut v, soft(s), 13.0, ui.FACE_REGULAR))
-            v.row("r", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                pill(s, mut v, "new", "All releases", false, .Browse("$SITE/releases"))
-                pill(s, mut v, "bug", "Report a problem", false, .Browse("$SITE/issues"))
-                v.spacer("s", .Fill, .Hug)
-                pill(s, mut v, "copy", "Copy version", false, .CopyVersion)
-                pill(s, mut v, "close", "Close", true, .Back)
             }
         }
     }

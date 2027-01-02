@@ -457,37 +457,3 @@ test "a column header sorts on click and moves on drag" {
     w.input_with(mut s, ui.Input.Up { x: 1150.0, y }, draw, on_msg)
     assert s.order[s.order.len() - 1] == 0 && s.settings().orders.len() == 1
 }
-
-test "About opens on the clusters page and in a cluster, and keeps the keys to itself" {
-    for home in [true, false] {
-        let s = if home { App {} } else { ready() }
-        s.apply(.Contexts { file: "", found: found(["a", "b"]) })
-        assert s.at_home() == home
-        let w = ui.Scene.open<Msg>(4096, 1280.0, 800.0)
-        let card = ui.key("root").child("about").child("at").child("card").child("c")
-        s.update(.OpenPal(.About))
-        show(mut w, mut s)
-        assert w.slab.shown.find(card.child("t")) is .Some(_)
-        // Enter would connect to the picked cluster, or open the selected row.
-        w.input_with(mut s, ui.Input.Key { key: .Enter, mods: ui.Mods {} }, draw, on_msg)
-        assert s.pal is .About && !(s.phase is .Connecting) && !s.open
-        click(mut w, mut s, card.child("r").child("copy"))
-        assert s.clip == version_line()
-        click(mut w, mut s, card.child("r").child("bug"))
-        assert s.open_url == "https://github.com/laksamanakeris/bloodlens/issues"
-        click(mut w, mut s, card.child("r").child("close"))
-        assert s.pal is .Closed && s.at_home() == home
-    }
-}
-
-test "the palette finds About" {
-    let s = ready()
-    s.update(.OpenPal(.All)); s.update(.Query("about"))
-    assert s.hits[0].label == "About Bloodlens"
-    s.update(.PalEnter)
-    assert s.pal is .About
-}
-
-test "About shows the version of the package" {
-    provide { std.sys.SystemFs } { assert std.sys.Fs.read_text("package.blood")?.contains("version: \"$VERSION\"") }
-}

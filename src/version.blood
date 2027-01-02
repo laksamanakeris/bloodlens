@@ -1,0 +1,4 @@
+/// What this build of Bloodlens is. Keep in step with `version` in `package.blood`.
+namespace bloodlens
+
+pub const VERSION: str = "0.4.0"

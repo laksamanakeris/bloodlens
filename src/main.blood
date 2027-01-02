@@ -3,7 +3,7 @@
 namespace bloodlens
 
 pub fn main() -> u8 {
-    provide { std.sys.Host, std.os.Libc, WakeSys, std.sys.Threads.Live, ui.WindowHost, pty.PtySys, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
+    provide { std.sys.Host, std.os.Libc, WakeSys, AboutSys, std.sys.Threads.Live, ui.WindowHost, pty.PtySys, ui.desktop.DesktopSys, ui.desktop.Host.Live } {
         let args = std.os.args()
         if args.len() > 2 && args[0] == HOLD { return hold(args[1..args.len()]) }
         std.sys.Process.ignore_sigpipe()
@@ -16,7 +16,7 @@ pub fn main() -> u8 {
 
 priv enum Wake { App(Msg), Arrived, Tty }
 
-priv fn run() needs { std.sys.Host, std.os.Libc, WakeSys, std.sys.Threads, ui.WindowHost, pty.PtySys, ui.desktop.Host } fails { std.sys.IoError, std.os.Errno } {
+priv fn run() needs { std.sys.Host, std.os.Libc, WakeSys, AboutSys, std.sys.Threads, ui.WindowHost, pty.PtySys, ui.desktop.Host } fails { std.sys.IoError, std.os.Errno } {
     let engine = Engine.start()?
     let args = std.os.args()
     let s = App { mono: std.sys.Clock.now(), wall: wall_s() }
@@ -119,6 +119,7 @@ priv fn run() needs { std.sys.Host, std.os.Libc, WakeSys, std.sys.Threads, ui.Wi
             if now != seen { seen = now; std.sys.Stdio.eprintln("${std.sys.Clock.wall().ns / 1_000_000} rows $seen${if whole { " complete" } else { "" }}") }
         }
         if !measured {
+            AboutSys.init(about_text())
             r.with_window(ui.app.MAIN) { mut w =>
                 measured = true
                 let ten = w.measure_text("MMMMMMMMMM", TERM_PT, ui.FACE_MONO, "")
@@ -190,7 +191,8 @@ priv fn tend_tty(mut tty: Vec<Session>, mut s: App, path: str) -> bool needs { p
 }
 
 /// Carries out what the last update asked for.
-priv fn flush(e: Engine, mut s: App, window: u64) needs { ui.WindowHost, ui.desktop.Host, std.sys.Env, std.os.Libc } {
+priv fn flush(e: Engine, mut s: App, window: u64) needs { AboutSys, ui.WindowHost, ui.desktop.Host, std.sys.Env, std.os.Libc } {
+    if s.ask_about { s.ask_about = false; AboutSys.show() }
     if s.ask_files { s.ask_files = false; pick_files(mut s) }
     if !s.open_url.is_empty() { let url = std.mem.take(mut s.open_url); ui.desktop.open_url(url) catch { _ => s.say("Couldn't open $url", true) } }
     if s.want_paste { s.want_paste = false; if ui.engine.host_clipboard_read(window) is .Some(t) { s.update(.Dock(.Pasted(t))) } }

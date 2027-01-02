@@ -67,3 +67,17 @@ test "on Windows a letter typed twice reaches the console as two presses with a 
     }
     assert sent == "\x1b[65;30;97;1;0;1_\x1b[65;30;97;0;0;1_\x1b[65;30;97;1;0;1_"
 }
+
+test "About says the versions that package.blood holds" {
+    provide { std.sys.SystemFs } {
+        let text = std.sys.Fs.read_text("package.blood")?
+        assert text.contains("version: \"$VERSION\"") && text.contains("toolchain: \"$BLOOD\"")
+    }
+    assert about_text().starts_with("Bloodlens: $VERSION\nBlood: $BLOOD\n")
+}
+
+test "the palette opens About" {
+    let s = ready()
+    s.update(.OpenPal(.All)); s.update(.Query("about")); s.update(.PalEnter)
+    assert s.ask_about && s.pal is .Closed
+}

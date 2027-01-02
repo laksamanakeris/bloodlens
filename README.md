@@ -159,7 +159,7 @@ If the connection fails, the app stays on this page and shows the cause.
 | Details panel | It lies over the page. It closes when you open a log, a terminal or an editor |
 | Sizes | Drag the edge of the sidebar, the details panel, the tabs below or a column. Drag a column header to move it. Double-click an edge for its usual size. The app remembers them |
 | Appearance | Light and dark themes. Switch from the sun or moon button at the bottom of the left strip, or with ⌘K. The app remembers the choice |
-| About | The version, all releases, and a link to report a problem. Click ⓘ at the bottom of the left strip, or press ⌘K in a cluster and type "about" |
+| About | The version of the app and of Blood, for a problem report. On a Mac, click **Bloodlens**, then **About Bloodlens** in the menu bar. On Windows, click ⓘ at the bottom of the left strip. In a cluster, ⌘K finds it too |
 | Cluster names | Right-click a pinned cluster, the cluster in the sidebar or a cluster in the list to rename it here or pin/unpin it. The kubeconfig is not changed |
 
 - CPU and memory in tables come from metrics-server.

@@ -66,6 +66,21 @@ pub shareable extern service WakeSys {
     fn post_event(host: u64, kind: u64, mods: u64, a: i64, b: i64) -> u64 = "blood_ui_post_event";
 }
 
+/// The system's own About window. On a Mac, `init` also adds it to the app's menu.
+pub extern service AboutSys {
+    fn init(text: [u8]) = "bloodlens_about_init"
+    fn show() = "bloodlens_about_show"
+}
+
+/// What the About window says under the name of the app.
+pub fn about_text() -> str {
+    let chip = match std.os.host_arch_raw() { .Some(.Aarch64) => "arm64", .Some(.X86_64) => "x64", .None => "unknown" }
+    "Bloodlens: $VERSION\nBlood: $BLOOD\nPlatform: ${if std.os.windows() { "Windows" } else { "macOS" }}\nArchitecture: $chip\n© 2027 Hatta Zainal"
+}
+
+/// The same as `toolchain` in `package.blood`. A test compares them.
+const BLOOD: str = "0.0.30"
+
 /// Room at the top right for the buttons that Windows draws over the window.
 pub const WIN_BUTTONS: f32 = 138.0
 

@@ -39,14 +39,7 @@ pub enum Phase { Picking, Connecting, Connected }
 pub enum Tab { Overview, Yaml, Values }
 
 @derive(Copy, Eq, Show)
-pub enum Pal { Closed, All, Namespaces, Contexts, Actions, Pins, About }
-
-/// The same as in `package.blood`, which the app can't read. A test compares them.
-pub const VERSION: str = "0.4.0"
-pub const SITE: str = "https://github.com/laksamanakeris/bloodlens"
-
-/// What a problem report needs to say about this app.
-pub fn version_line() -> str { "Bloodlens $VERSION for ${if std.os.windows() { "Windows" } else { "macOS" }}" }
+pub enum Pal { Closed, All, Namespaces, Contexts, Actions, Pins }
 
 pub enum Msg {
     Tick
@@ -143,7 +136,6 @@ pub enum Msg {
     Entry(str)
     Reveal
     Copy
-    CopyVersion
     OpenPal(Pal)
     Query(str)
     PalMove(i64)
@@ -158,6 +150,8 @@ pub enum Msg {
     Yes
     Lock
     UseTheme(bool)
+    /// Opens the system's About window.
+    About
     Quit
 }
 
@@ -417,6 +411,7 @@ pub struct App {
     clip: str = ""
     /// Open the file picker.
     ask_files: bool = false
+    ask_about: bool = false
     /// Settings changed.
     save: bool = false
     /// Fetch the clipboard for the tab in front.
@@ -1300,7 +1295,7 @@ priv fn App.find(mut s: App) {
             } }
             all.push(Hit { label: if s.light { "Use dark theme" } else { "Use light theme" }, hint: "Appearance", act: .UseTheme(!s.light) })
             all.push(Hit { label: "New window", hint: "⇧⌘N", act: .NewWindow })
-            all.push(Hit { label: "About Bloodlens", hint: "Version $VERSION", act: .OpenPal(.About) })
+            all.push(Hit { label: "About Bloodlens", hint: "Version $VERSION", act: .About })
             if s.docks.len() > 1 { all.push(Hit { label: if s.split.len() > 0 { "Show one tab" } else { "Show two tabs side by side" }, hint: "⌘D", act: .Dock(.Split) }) }
             all.push(Hit { label: "Switch cluster", hint: "⌘O", act: .OpenPal(.Contexts) })
             all.push(Hit { label: if s.unlocked { "Lock changes" } else { "Unlock changes" }, hint: "Security", act: if s.unlocked { .Lock } else { .Ask(.Unlock) } })
@@ -1583,9 +1578,7 @@ pub fn App.update(mut s: App, move msg: Msg) {
             if !s.clip.is_empty() { s.say("Copied", false) }
         }
 
-        .CopyVersion => { s.clip = version_line(); s.say("Copied", false) }
         .OpenPal(p) => {
-            if p is .About { s.pal = p; s.menu = .None; s.ask = .None; s.focus = .Clear; return }
             if s.at_home() { return }
             s.pal = p; s.menu = .None; s.query = ""; s.ask = .None; s.focus = .Palette
             s.find()
@@ -1650,6 +1643,7 @@ pub fn App.update(mut s: App, move msg: Msg) {
             s.save = true
             s.say(if light { "Light theme" } else { "Dark theme" }, false)
         }
+        .About => s.ask_about = true
         .Quit => ()
     }
 }
