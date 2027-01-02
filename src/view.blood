@@ -69,7 +69,7 @@ fn tone_mark(s: App, t: Tone) -> ui.Color {
 }
 
 /// Points a shape and the gap after it take.
-pub const MARK_W: f32 = 14.0
+pub const MARK_W: f32 = 16.0
 const TURN: f32 = 6.2831853
 
 /// The shape of a state, so nobody has to tell it by its color: a triangle for failed, a half circle for in

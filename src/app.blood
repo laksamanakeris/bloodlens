@@ -1016,7 +1016,9 @@ priv fn App.measure(mut s: App) {
         for i in 0..std.num.min(s.rows.len(), 400) { if c < s.rows[i].cells.len() { most = std.num.max(most, s.rows[i].cells[c].len()) } }
         // An age grows while it is on screen, as from `59s` to `4m35s`.
         if s.cols[c].name == "Age" { most = std.num.max(most, 7) }
-        s.wants.push(clamp(most.to_f32() * 6.9 + 18.0, 44.0, 420.0))
+        // A state has its shape before the word.
+        let shape = if s.cols[c].name == "Status" { MARK_W } else { 0.0 }
+        s.wants.push(clamp(most.to_f32() * 6.9 + 18.0 + shape, 44.0, 420.0))
     }
 }
 
