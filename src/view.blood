@@ -282,12 +282,12 @@ fn tool(s: App, mut v: ui.View<Msg>, key: str, name: str, hint: str, c: ui.Color
 }
 
 /// A button with an icon and text.
-fn chip(s: App, mut v: ui.View<Msg>, key: str, name: str, label: str, strong: bool, msg: Msg) {
+fn chip(s: App, mut v: ui.View<Msg>, key: str, name: str, label: str, strong: bool, msg: Msg, h: f32 = 28.0) {
     let st = v.style(ui.Style {
         bg: .Some(if strong { fill(s) } else { tint(s, 0.07) }), hover_bg: .Some(if strong { accent(s) } else { tint(s, 0.13) }), pressed_bg: .Some(if strong { fill(s) } else { tint(s, 0.18) })
         radius: 6.0, pad: ui.Insets { left: 7.0, right: 10.0 }
     })
-    v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed(28.0), gap: 4.0, align: .Center }) { mut v =>
+    v.row(key, ui.Box { style: st, w: .Hug, h: .Fixed(h), gap: 4.0, align: .Center }) { mut v =>
         icon(mut v, "i", name, 11.0, if strong { on_color() } else { soft(s) })
         v.text("t", label, text_style(mut v, if strong { on_color() } else { ink(s) }, 12.5, ui.FACE_MEDIUM))
     }
@@ -406,7 +406,7 @@ fn home(s: App, mut v: ui.View<Msg>) {
             }
             hair(s, mut v, "h1")
             if !s.ctx_error.is_empty() { v.col("bad", ui.Box { pad: ui.Insets.all(14.0) }) { mut v => problem(s, mut v, "e", s.ctx_error) } }
-            if !s.cloud_note.is_empty() { v.col("note", ui.Box { pad: ui.Insets.all(14.0) }) { mut v => problem(s, mut v, "e", s.cloud_note) } }
+            if s.cloud_notes.len() > 0 { v.col("note", ui.Box { pad: ui.Insets.all(14.0) }) { mut v => cloud_problems(s, mut v) } }
             for f in s.sources { if !f.error.is_empty() { v.col("file", ui.Box { pad: ui.Insets.all(14.0) }) { mut v => problem(s, mut v, "e", "Couldn't read ${file_name(f.path)}. ${f.error}") }; break } }
             let total = std.num.max(v.width() - s.left_w(), 300.0)
             let file_w: f32 = std.num.min(total * 0.22, 220.0)
@@ -518,6 +518,37 @@ fn problem(s: App, mut v: ui.View<Msg>, key: str, text: str) {
         v.text("t", text, v.style(ui.Style { color: .Some(error_ink(s)), font: font(12.5, ui.FACE_REGULAR) }))
         v.describe_live_polite()
     }
+}
+
+/// What a cloud search couldn't read. One line, until the user opens the list.
+fn cloud_problems(s: App, mut v: ui.View<Msg>) {
+    let st = v.style(ui.Style { bg: .Some(error_bg(s)), border: .Some(error_edge(s)), border_w: 1.0, radius: 7.0, pad: ui.Insets { left: 12.0, top: 2.0, right: 4.0, bottom: 2.0 }, fade_enter: true })
+    let n = s.cloud_notes.len()
+    v.col("e", ui.Box { style: st }) { mut v =>
+        v.row("top", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+            icon(mut v, "i", "exclamationmark.triangle.fill", 11.5, tone_color(s, .Bad))
+            if n == 1 { cloud_problem(s, mut v, s.cloud_notes[0]) } else {
+                v.text("t", "$n problems in the cloud search", v.style(ui.Style { color: .Some(error_ink(s)), font: font(12.5, ui.FACE_REGULAR) }))
+                chip(s, mut v, "show", if s.cloud_open { "chevron.down" } else { "chevron.right" }, if s.cloud_open { "Hide" } else { "Show" }, false, .ShowCloudNotes, 22.0)
+            }
+            v.spacer("s", .Fill, .Hug)
+            tool(s, mut v, "x", "xmark", "Close", soft(s), .CloseCloudNotes)
+        }
+        // More than five scroll, so the list of clusters keeps its room. A part of the next one shows.
+        if n > 1 && s.cloud_open {
+            v.scroll("all", ui.Box { h: if n > 5 { .Fixed(132.0) } else { .Hug }, gap: 2.0, pad: ui.Insets { left: 24.0, bottom: 4.0 } }) { mut v =>
+                for i in 0..n { v.row_ix(i, ui.Box { gap: 8.0, align: .Center }) { mut v => cloud_problem(s, mut v, s.cloud_notes[i]) } }
+            }
+        }
+    }
+}
+
+/// A click on the command copies it.
+fn cloud_problem(s: App, mut v: ui.View<Msg>, n: CloudNote) {
+    v.text("t", n.text, v.style(ui.Style { color: .Some(error_ink(s)), font: font(12.5, ui.FACE_REGULAR), pad: ui.Insets.xy(0.0, 3.0) }))
+    if n.cmd.is_empty() { return }
+    chip(s, mut v, "c", "doc.on.doc", n.cmd, false, .CopyCmd(n.cmd.clone()), 22.0)
+    v.describe_label("Copy ${n.cmd}")
 }
 
 // Main window --------------------------------------------------------------------------------------

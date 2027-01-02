@@ -313,8 +313,22 @@ test "a cloud search adds the file it wrote and says which accounts need a sign-
     s.apply(.Ran { id: az, ok: true, out: "none\n" })
     s.apply(.Ran { id: google, ok: true, out: "none\n" })
     assert s.seeking.len() == 0 && s.sources[1].path == "/a b/aws.yaml"
-    assert s.cloud_note.contains("aws sso login") && s.cloud_note.contains("once more: prod\nops: Access denied")
+    assert s.cloud_notes.len() == 2 && s.cloud_notes[0].text.starts_with("AWS prod: sign in") && s.cloud_notes[1].text == "AWS ops: Access denied"
+    assert s.cloud_notes[0].cmd == "aws sso login --profile prod" && s.cloud_notes[1].cmd == ""
     assert s.toast == "Found 2 clusters in the cloud"
+    s.update(.CopyCmd(s.cloud_notes[0].cmd.clone()))
+    assert s.clip == "aws sso login --profile prod"
+    s.update(.CloseCloudNotes)
+    assert s.cloud_notes.len() == 0
+}
+
+test "each account that a cloud search can't read has its own command, safe to paste" {
+    let n = cloud_help("aws", [("a", "Token has expired"), ("b", "it has no region"), ("c d; x'y", "Token has expired")])
+    assert n.len() == 3 && n[0].cmd == "aws sso login --profile a" && n[1].cmd == "aws configure set region <region> --profile b"
+    assert n[2].cmd == "aws sso login --profile 'c d; x'\\''y'"
+    // One sign-in covers every place in Azure and in Google Cloud.
+    assert cloud_help("google", [("p1", "login required"), ("p2", "login required")]).len() == 1
+    assert cloud_help("azure", [("azure", "it broke")])[0].text == ": it broke"
 }
 
 test "a cluster can be renamed and unpinned from its right-click menu" {
