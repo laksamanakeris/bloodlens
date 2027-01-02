@@ -79,6 +79,7 @@ priv fn run() needs { std.sys.Host, std.os.Libc, WakeSys, AboutSys, std.sys.Thre
                 if ready >= 0 { sh.fd(ready, .Arrived) }
                 for f in fds { if f >= 0 { sh.fd(f, .Tty) } }
                 sh.every("second", std.time.seconds(1), .App(.Tick))
+                if s.rest_at != 0 { sh.every("rest", std.time.millis(50), .App(.Rest)) }
             },
             { _id, s, mut v => v.scope("app", { move m => Wake.App(move m) }) { mut v => draw(s, mut v) } },
             { mut s, move w, mut c =>
@@ -95,7 +96,7 @@ priv fn run() needs { std.sys.Host, std.os.Libc, WakeSys, AboutSys, std.sys.Thre
                 match s.focus {
                     .Keep => ()
                     .Clear => c.focus(ui.NO_KEY)
-                    .Clusters => c.focus(app.child("root").child("home").child("mid").child("top").child("find"))
+                    .Clusters => c.focus(home_id(app.child("root")).child("top").child("find"))
                     .Filter => c.focus(filter_id(app.child("root")))
                     .Palette => c.focus(app.child("root").child("pal").child("at").child("card").child("query"))
                     .Entry => c.focus(app.child("root").child("ask").child("at").child("card").child("c").child("r").child("entry"))
@@ -106,9 +107,10 @@ priv fn run() needs { std.sys.Host, std.os.Libc, WakeSys, AboutSys, std.sys.Thre
                 s.focus = .Keep
                 if s.pick_moved {
                     s.pick_moved = false
-                    let middle = s.pick.to_f32() * PICK_H - (s.picker_h() - PICK_H) / 2.0
-                    let most = s.clusters().len().to_f32() * PICK_H + 12.0 - s.picker_h()
-                    c.animate(app.child("root").child("home").child("mid").child("list"), .Scroll, std.num.max(0.0, std.num.min(middle, most)), motion.SNAP)
+                    let over = LIST_PAD + s.cards_h() + HEAD_H
+                    let middle = over + s.pick.to_f32() * PICK_H - (s.picker_h() - PICK_H) / 2.0
+                    let most = over + s.clusters().len().to_f32() * PICK_H + LIST_PAD - s.picker_h()
+                    c.animate(home_id(app.child("root")).child("list"), .Scroll, std.num.max(0.0, std.num.min(middle, most)), motion.SNAP)
                 }
             })
         if trace {

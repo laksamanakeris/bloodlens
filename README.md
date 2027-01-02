@@ -134,7 +134,8 @@ If the connection fails, the app stays on this page and shows the cause.
   For AWS, it looks only in the region of each profile.
   If it cannot read an account, a message shows the command to run. Click the command to copy it.
 - The strip on the left holds pinned clusters. The app pins a cluster when it connects for the first time.
-- **All clusters** at the top left goes back to this page. The connection stays open until you disconnect.
+- Pinned clusters also show as cards at the top of this page.
+- **Clusters** in the strip goes back to this page. The connection stays open until you disconnect.
 
 **Warning:** Add only kubeconfig files that you trust. A kubeconfig can name a program, and `kubectl` runs that program to sign in.
 
@@ -144,7 +145,10 @@ If the connection fails, the app stays on this page and shows the cause.
 |---|---|
 | Lists | Every kind the cluster has, custom resources too. Live updates, filter, sort, drag columns into the order you like, tick several rows and act on them at once |
 | Overview | CPU, memory, network, node count and status, health of all workloads, recent warnings. Click Warnings to fold them away |
-| Sidebar | Sections fold. Collapse all and expand all sit above the section list |
+| Strip | Goes to the clusters, all kinds, security, Helm and GitOps. Pinned clusters are below |
+| Sidebar | The name of the cluster is at the top. Click it to switch. Sections fold. One button folds or opens all of them |
+| States | Buttons above a list show only what is failing, in progress, healthy or completed, with the count of each |
+| Action bar | The red bar over a list holds the actions for the chosen row, or for the rows you ticked. **⋯** shows all of them |
 | Details | Charts, containers, probes, conditions, events, certificates, and clickable links to every related object. Links stand out and open on click |
 | Logs | All pods of a workload in one view, by time. Pick a container, find, show times, see the run before a crash, go to bottom, select text to copy it, save to a file |
 | Terminals | Tabs for your own shell on this cluster, a pod, a debug container or a node. Drag a tab left or right to reorder, where swapping the split tabs swaps the panes too, and scroll the tab strip when many tabs are open |
@@ -157,7 +161,7 @@ If the connection fails, the app stays on this page and shows the cause.
 | Security | What the Trivy Operator found: vulnerabilities, risky settings and secrets in images, the worst first. Save every finding as CSV |
 | Windows | Two tabs side by side, and more windows. Each window has its own lock on changes |
 | Favorites | Right-click a kind in the sidebar for its menu: open it, add it to or remove it from favorites, or copy its name. Favorite kinds stay at the top |
-| Details panel | It lies over the page. It closes when you open a log, a terminal or an editor |
+| Details panel | It stays at the right of the list. In a window narrower than 1180 points, it opens over the page. There it closes when you open a log, a terminal or an editor |
 | Sizes | Drag the edge of the sidebar, the details panel, the tabs below or a column. Drag a column header to move it. Double-click an edge for its usual size. The app remembers them |
 | Appearance | Light and dark themes. Switch from the sun or moon button at the bottom of the left strip, or with ⌘K. The app remembers the choice |
 | About | The version of the app and of Blood, for a problem report. On a Mac, click **Bloodlens**, then **About Bloodlens** in the menu bar. On Windows, click ⓘ at the bottom of the left strip. In a cluster, ⌘K finds it too |

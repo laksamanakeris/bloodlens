@@ -274,7 +274,7 @@ fn Text.settle(mut t: Text, h: f32) { t.y = if t.follow { t.most(h) } else { std
 fn App.dock_add(mut s: App, move d: Dock) {
     s.docks.push(move d)
     // The details panel would cover the new tab.
-    if s.open { s.close_drawer() }
+    if s.open && !s.wide() { s.close_drawer() }
     s.front(s.docks.len() - 1)
 }
 
